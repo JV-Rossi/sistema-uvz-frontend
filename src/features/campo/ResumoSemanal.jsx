@@ -4,9 +4,6 @@ import { db } from '../../core/dbLocal';
 import './ResumoSemanal.css';
 
 export default function ResumoSemanal({ setTelaAtual }) {
-    // ==========================================
-    // 🧠 PARTE LÓGICA (Mantida intacta)
-    // ==========================================
     const [matriz, setMatriz] = useState({
         seg_mat: [], seg_vesp: [],
         ter_mat: [], ter_vesp: [],
@@ -17,7 +14,8 @@ export default function ResumoSemanal({ setTelaAtual }) {
 
     const [quadranteAtivo, setQuadranteAtivo] = useState(null);
     const [fichasPendentes, setFichasPendentes] = useState([]);
-    const matriculaLogada = localStorage.getItem('userMatricula') || "00000000";
+    const [sincronizando, setSincronizando] = useState(false);
+    const matriculaLogada = localStorage.getItem('userMatricula') || '00000000';
 
     const periodosObrigatorios = [
         'seg_mat', 'seg_vesp', 'ter_mat', 'ter_vesp',
@@ -32,23 +30,25 @@ export default function ResumoSemanal({ setTelaAtual }) {
     const carregarFichasDoCofre = async (matrizAtual) => {
         try {
             const todasAsFichas = await db.fichas_soltas.toArray();
-            todasAsFichas.sort((a, b) => new Date(a.data_registro) - new Date(b.data_registro));
+            todasAsFichas.sort((a, b) => new Date(a.data_registro || 0) - new Date(b.data_registro || 0));
 
-            const idsAlocados = Object.values(matrizAtual || matriz)
-                .flat()
-                .map(ficha => ficha.id);
+            const fichasAlocadas = Object.values(matrizAtual || matriz).flat();
+            const idsAlocados = new Set(fichasAlocadas.map(f => f.id));
+            const tokensAlocados = new Set(
+                fichasAlocadas.map(f => f.loteToken).filter(Boolean)
+            );
 
             const contadoresSemana = {};
 
             const fichasFinais = todasAsFichas
-                .filter(ficha => !idsAlocados.includes(ficha.id))
+                .filter(ficha => {
+                    if (idsAlocados.has(ficha.id)) return false;
+                    if (ficha.loteToken && tokensAlocados.has(ficha.loteToken)) return false;
+                    return true;
+                })
                 .map(ficha => {
-                    const sem = ficha.ciclo || ficha.semana || 'Sem Semana';
-                    if (!contadoresSemana[sem]) {
-                        contadoresSemana[sem] = 1;
-                    } else {
-                        contadoresSemana[sem] += 1;
-                    }
+                    const sem = ficha.semana || ficha.ciclo || '01';
+                    contadoresSemana[sem] = (contadoresSemana[sem] || 0) + 1;
 
                     return {
                         ...ficha,
@@ -60,7 +60,7 @@ export default function ResumoSemanal({ setTelaAtual }) {
 
             setFichasPendentes(fichasFinais);
         } catch (error) {
-            console.error("Erro ao buscar as fichas do cofre offline:", error);
+            console.error('Erro ao buscar as fichas do cofre offline:', error);
         }
     };
 
@@ -69,47 +69,79 @@ export default function ResumoSemanal({ setTelaAtual }) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
+    // Agrupa visitas planas vindas do PostgreSQL de volta em folhas de boletim por loteToken
+    const agruparVisitasEmBoletins = (visitasServidor) => {
+        const grupos = new Map();
+
+        visitasServidor.forEach(visita => {
+            const chaveLote = visita.loteToken && visita.loteToken.trim() !== ''
+                ? visita.loteToken
+                : `LEGADO_${visita.codigo || '0'}_${visita.dataVisita || ''}_${visita.titularMatricula || ''}`;
+
+            if (!grupos.has(chaveLote)) {
+                grupos.set(chaveLote, {
+                    loteToken: chaveLote,
+                    codigo: visita.codigo || 'S/N',
+                    desmembramento: visita.desmembramento || '',
+                    bairro: visita.bairro || 'Não informado',
+                    regional: visita.regional || '',
+                    zona: visita.zona || '',
+                    ciclo: visita.ciclo || '1',
+                    semana: visita.semana || '01',
+                    tipo_boletim: visita.tipoBoletim || 'ROTINA',
+                    titular_matricula: visita.titularMatricula || '',
+                    data_registro: visita.dataVisita ? `${visita.dataVisita}T08:00:00` : new Date().toISOString(),
+                    sincronizado: true,
+                    imoveis: []
+                });
+            }
+
+            grupos.get(chaveLote).imoveis.push(visita);
+        });
+
+        return Array.from(grupos.values());
+    };
+
     const handleSalvarEAtualizarDiario = async () => {
         const matricula = localStorage.getItem('userMatricula');
 
         if (!matricula || matricula === 'DESCONHECIDO') {
-            alert('⚠️ Erro: Não foi possível identificar a matrícula do agente logado.');
+            alert('Erro: Não foi possível identificar a matrícula do agente logado.');
             return;
         }
 
+        setSincronizando(true);
+
         try {
             // =================================================================
-            // 🚀 FASE 1: PUSH (Enviar a produção offline do Tablet para a Nuvem)
+            // FASE 1: PUSH (Enviar a produção offline do Tablet para o Servidor)
             // =================================================================
             const todasAsFichasLocais = await db.fichas_soltas.toArray();
             const fichasParaSubir = todasAsFichasLocais.filter(ficha => !ficha.sincronizado);
 
             if (fichasParaSubir.length > 0) {
-                console.log(`📤 Encontradas ${fichasParaSubir.length} fichas offline. Iniciando upload da equipe...`);
-
                 for (const ficha of fichasParaSubir) {
+                    const imoveisNormalizados = (ficha.imoveis || []).map(imv => ({
+                        ...imv,
+                        observacoes: imv.observacoes || imv.observacao || '',
+                        focoEncontrado: Boolean(imv.focoEncontrado || (imv.coletas && imv.coletas.length > 0))
+                    }));
 
-                    // 🎯 MAPEAMENTO CORRETÍSSIMO PARA O JAVA (Casando as chaves e tratando nulos)
                     const payloadValido = {
-                        bairro: ficha.bairro || "Não informado",
-                        codigo: ficha.codigo || "0",
-                        zona: ficha.zona || "0",
-                        regional: ficha.regional || ficha.distrito || "Não informada",
-                        ciclo: ficha.ciclo || "1",
-                        semana: ficha.semana || "1",
-
-                        // 💥 AQUI ESTÁ O PULO DO GATO: Injeta a matrícula salva no login automaticamente!
-                        titularMatricula: matricula,
+                        bairro: ficha.bairro || 'Não informado',
+                        codigo: ficha.codigo || '0',
+                        desmembramento: ficha.desmembramento || '',
+                        zona: ficha.zona || 'URBANA',
+                        regional: ficha.regional || ficha.distrito || 'Não informada',
+                        ciclo: ficha.ciclo || '1',
+                        semana: ficha.semana || '01',
+                        data: ficha.data || new Date().toLocaleDateString('pt-BR'),
                         titular_matricula: matricula,
-
-                        tipoBoletim: ficha.tipoBoletim || ficha.tipo_boletim || "Rotina (ACE)",
-                        equipeParceiros: ficha.equipeParceiros || ficha.equipe_parceiros || [],
-                        imoveis: ficha.imoveis || []
+                        tipo_boletim: ficha.tipo_boletim || ficha.tipoBoletim || 'ROTINA',
+                        equipe_parceiros: ficha.equipe_parceiros || ficha.equipeParceiros || [],
+                        imoveis: imoveisNormalizados
                     };
 
-                    console.log("📦 Enviando lote corrigido para a API:", payloadValido);
-
-                    // Dispara para o endpoint de LOTE do seu VisitaController
                     const responsePost = await api.post('/visitas/lote', payloadValido);
 
                     if (responsePost.status === 200 || responsePost.status === 201) {
@@ -119,36 +151,41 @@ export default function ResumoSemanal({ setTelaAtual }) {
             }
 
             // =================================================================
-            // 🔄 FASE 2: PULL (Baixar a produção da dupla vinculada ao Servidor)
+            // FASE 2: PULL (Baixar e agrupar produção da equipe vinculada)
             // =================================================================
-            console.log(`📥 Sincronizando e baixando produção da equipe para a matrícula: ${matricula}`);
-
-            // Esse endpoint chama o seu método findByAgenteVinculado(matricula) no Java
             const responseGet = await api.get(`/visitas/agente/${matricula}`);
-            const visitasServidor = responseGet.data;
+            const visitasServidor = Array.isArray(responseGet.data) ? responseGet.data : [];
 
-            if (visitasServidor.length > 0) {
-                // Injeta a flag sincronizado: true em todas as fichas vindas da nuvem 
-                // para que o tablet saiba que elas já estão salvas e não tente reenviá-las
-                const visitasProntas = visitasServidor.map(visita => ({
-                    ...visita,
-                    sincronizado: true
-                }));
+            const boletinsAgrupados = agruparVisitasEmBoletins(visitasServidor);
 
-                // Alimenta/atualiza o Dexie local do agente logado atual com a base da nuvem
-                await db.fichas_soltas.bulkPut(visitasProntas);
+            // Remove apenas fichas anteriormente sincronizadas, preservando eventuais rascunhos não enviados
+            const fichasAntigasSincronizadas = (await db.fichas_soltas.toArray())
+                .filter(f => f.sincronizado === true)
+                .map(f => f.id);
+
+            if (fichasAntigasSincronizadas.length > 0) {
+                await db.fichas_soltas.bulkDelete(fichasAntigasSincronizadas);
             }
 
-            // Recarrega o cofre na tela para renderizar os blocos atualizados na matriz semanal
+            if (boletinsAgrupados.length > 0) {
+                await db.fichas_soltas.bulkAdd(boletinsAgrupados);
+            }
+
             await carregarFichasDoCofre();
 
-            alert(`✅ Sincronização de Equipe concluída!\n\n• Sua produção offline foi descarregada no banco central.\n• ${visitasServidor.length} fichas atualizadas da dupla foram sincronizadas neste aparelho.`);
-
+            alert(
+                `Sincronização de Equipe concluída!\n\n` +
+                `• ${fichasParaSubir.length} boletim(ns) local(is) enviado(s) para o banco central.\n` +
+                `• ${boletinsAgrupados.length} folha(s) de campo (${visitasServidor.length} imóveis) atualizada(s) neste aparelho.`
+            );
         } catch (error) {
-            console.error("Erro no fluxo híbrido de sincronização de equipe:", error);
-            alert('❌ Falha ao conectar com o servidor do Render. Suas fichas offline continuam seguras no tablet. Certifique-se de ter sinal de internet para atualizar a produção da dupla.');
+            console.error('Erro no fluxo híbrido de sincronização de equipe:', error);
+            alert('Falha ao conectar com o servidor. Suas fichas offline continuam seguras no tablet.');
+        } finally {
+            setSincronizando(false);
         }
     };
+
     const handleSelecionarFicha = (fichaEscolhida) => {
         const novaMatriz = {
             ...matriz,
@@ -175,6 +212,8 @@ export default function ResumoSemanal({ setTelaAtual }) {
             gavetaDoTurno.forEach(ficha => {
                 if (ficha.imoveis && Array.isArray(ficha.imoveis)) {
                     totalImoveis += ficha.imoveis.length;
+                } else if (typeof ficha.total_imoveis === 'number') {
+                    totalImoveis += ficha.total_imoveis;
                 }
             });
         });
@@ -184,7 +223,7 @@ export default function ResumoSemanal({ setTelaAtual }) {
     const handleEnviarResumoSemanal = async () => {
         if (!calendarioPreenchido) {
             alert(
-                '⚠️ BLOQUEIO DE SEGURANÇA:\n\n' +
+                'BLOQUEIO DE SEGURANÇA:\n\n' +
                 'Não é possível enviar o Resumo Semanal ainda.\n' +
                 'O calendário precisa ter pelo menos 1 ficha alocada em CADA período ' +
                 '(Manhã e Tarde) de Segunda a Sexta-feira.'
@@ -193,7 +232,11 @@ export default function ResumoSemanal({ setTelaAtual }) {
         }
 
         const totalImoveis = calcularTotalSemana();
+        const dataHojeISO = new Date().toISOString().split('T')[0];
+
         const payload = {
+            titularLogin: matriculaLogada,
+            dataFechamento: dataHojeISO,
             totalImoveis: totalImoveis,
             distribuicao: matriz
         };
@@ -202,14 +245,14 @@ export default function ResumoSemanal({ setTelaAtual }) {
             const resposta = await api.post('/resumos-semanais', payload);
 
             if (resposta.status === 200 || resposta.status === 201) {
-                alert('✅ Resumo Semanal enviado com sucesso para a Gestão!');
+                alert('Resumo Semanal enviado com sucesso para a Gestão!');
                 setTelaAtual('campo_menu');
             } else {
-                alert('❌ O servidor Java encontrou um erro ao processar o resumo.');
+                alert('O servidor Java encontrou um erro ao processar o resumo.');
             }
         } catch (error) {
-            console.error("Erro na requisição:", error);
-            alert('❌ Não foi possível conectar ao servidor. Verifique sua conexão.');
+            console.error('Erro na requisição:', error);
+            alert('Não foi possível conectar ao servidor. Verifique sua conexão.');
         }
     };
 
@@ -217,9 +260,6 @@ export default function ResumoSemanal({ setTelaAtual }) {
     const turnosMatutino = ['seg_mat', 'ter_mat', 'qua_mat', 'qui_mat', 'sex_mat'];
     const turnosVespertino = ['seg_vesp', 'ter_vesp', 'qua_vesp', 'qui_vesp', 'sex_vesp'];
 
-    // ==========================================
-    // 🎨 PARTE VISUAL (Padrão Gov.br)
-    // ==========================================
     return (
         <div className="br-container-lg p-3 fundo-claro-gov">
             {/* BOTÃO VOLTAR PADRÃO GOV.BR */}
@@ -231,13 +271,13 @@ export default function ResumoSemanal({ setTelaAtual }) {
                 <i className="fas fa-arrow-left mr-1" aria-hidden="true"></i> Voltar
             </button>
 
-            {/* CABEÇALHO E PLACAR DA SEMANA (Em formato de br-card) */}
+            {/* CABEÇALHO E PLACAR DA SEMANA */}
             <div className="br-card p-3 mb-4 d-flex justify-content-between align-items-center">
                 <div>
                     <h2 className="text-up-02 text-weight-semi-bold text-primary-default mb-0">
                         <i className="fas fa-calendar-alt mr-1"></i> Resumo Semanal
                     </h2>
-                    <span className="text-down-01 text-secondary-06">Alocação de Fichas</span>
+                    <span className="text-down-01 text-secondary-06">Alocação de Fichas • Matrícula {matriculaLogada}</span>
                 </div>
                 <div className="text-right">
                     <div className="text-down-02 text-weight-semi-bold text-success text-uppercase">Total Produzido</div>
@@ -268,7 +308,9 @@ export default function ResumoSemanal({ setTelaAtual }) {
                             <div className="d-flex flex-column" style={{ gap: '4px', width: '100%' }}>
                                 {matriz[id].map(ficha => (
                                     <div key={ficha.id} className="br-tag interactive bg-primary-light">
-                                        <span className="text-weight-semi-bold">#{ficha.codigo}</span>
+                                        <span className="text-weight-semi-bold">
+                                            #{ficha.codigo || 'S/N'} ({ficha.imoveis ? ficha.imoveis.length : 0})
+                                        </span>
                                         <button
                                             className="br-button circle small"
                                             type="button"
@@ -301,7 +343,9 @@ export default function ResumoSemanal({ setTelaAtual }) {
                             <div className="d-flex flex-column" style={{ gap: '4px', width: '100%' }}>
                                 {matriz[id].map(ficha => (
                                     <div key={ficha.id} className="br-tag interactive bg-primary-light">
-                                        <span className="text-weight-semi-bold">#{ficha.codigo}</span>
+                                        <span className="text-weight-semi-bold">
+                                            #{ficha.codigo || 'S/N'} ({ficha.imoveis ? ficha.imoveis.length : 0})
+                                        </span>
                                         <button
                                             className="br-button circle small"
                                             type="button"
@@ -321,14 +365,16 @@ export default function ResumoSemanal({ setTelaAtual }) {
                 ))}
             </div>
 
-            {/* BOTÕES DE AÇÃO (Padrão br-button block) */}
+            {/* BOTÕES DE AÇÃO */}
             <div className="mt-4">
                 <button
                     type="button"
                     className="br-button block secondary mb-3"
+                    disabled={sincronizando}
                     onClick={handleSalvarEAtualizarDiario}
                 >
-                    <i className="fas fa-sync-alt mr-2"></i> Salvar e Atualizar
+                    <i className={`fas ${sincronizando ? 'fa-spinner fa-spin' : 'fa-sync-alt'} mr-2`}></i>
+                    {sincronizando ? 'Sincronizando com o Servidor...' : 'Salvar e Atualizar'}
                 </button>
 
                 <button
@@ -341,7 +387,7 @@ export default function ResumoSemanal({ setTelaAtual }) {
                 </button>
             </div>
 
-            {/* MODAL GOV.BR (MENU FLUTUANTE) */}
+            {/* MODAL GOV.BR (SELEÇÃO DE FICHA) */}
             {quadranteAtivo && (
                 <div className="br-scrim is-active" onClick={() => setQuadranteAtivo(null)}>
                     <div className="br-modal" onClick={e => e.stopPropagation()}>
@@ -353,7 +399,7 @@ export default function ResumoSemanal({ setTelaAtual }) {
 
                         <div className="br-modal-body">
                             {fichasPendentes.length === 0 ? (
-                                <p className="text-center text-secondary-06">Nenhuma ficha pendente encontrada.</p>
+                                <p className="text-center text-secondary-06">Nenhuma ficha pendente encontrada. Clique em "Salvar e Atualizar" para sincronizar folhas da equipe.</p>
                             ) : (
                                 <div className="br-list" style={{ maxHeight: '250px', overflowY: 'auto' }}>
                                     {fichasPendentes.map(ficha => (
@@ -367,11 +413,13 @@ export default function ResumoSemanal({ setTelaAtual }) {
                                             <div className="row align-items-center">
                                                 <div className="col">
                                                     <div className="text-weight-semi-bold text-primary-default">
-                                                        {ficha.numeroSequencial}ª Ficha - Sem. {ficha.semana}
+                                                        {ficha.numeroSequencial}ª Ficha - SE {ficha.semana} ({ficha.bairro || 'Sem bairro'})
                                                     </div>
-                                                    <span className="text-down-01 text-secondary-06">Área: #{ficha.codigo}</span>
+                                                    <span className="text-down-01 text-secondary-06">
+                                                        Área: #{ficha.codigo || 'S/N'} • {ficha.sincronizado ? 'Nuvem' : 'Offline'}
+                                                    </span>
                                                 </div>
-                                                <div className="col-auto text-down-01 text-secondary-07">
+                                                <div className="col-auto text-down-01 text-weight-bold text-primary-default">
                                                     {ficha.imoveis ? ficha.imoveis.length : 0} imóveis
                                                 </div>
                                             </div>

@@ -3,37 +3,43 @@ import { tabelaBairros } from '../../shared/utils/dadosBairros';
 import { listaAgentes as listaAgentesOficiais } from '../../shared/utils/dadosAgentes';
 import { db } from '../../core/dbLocal';
 import './FormularioBoletimBase.css';
-import { Dialog } from '@capacitor/dialog';
 import Select from 'react-select';
+
+// Calcula a Semana Epidemiológica atual (formato "01" a "53")
+function obterSemanaEpidemiologicaAtual() {
+    const hoje = new Date();
+    const inicioAno = new Date(hoje.getFullYear(), 0, 1);
+    const diaSemanaInicio = inicioAno.getDay(); // 0 = Domingo
+    const offsetPrimeiroDomingo = diaSemanaInicio <= 3 ? -diaSemanaInicio : 7 - diaSemanaInicio;
+    const inicioSemana1 = new Date(hoje.getFullYear(), 0, 1 + offsetPrimeiroDomingo);
+    const diffDias = Math.floor((hoje - inicioSemana1) / (1000 * 60 * 60 * 24));
+    const semana = diffDias < 0 ? 1 : Math.floor(diffDias / 7) + 1;
+    return String(Math.min(Math.max(semana, 1), 53)).padStart(2, '0');
+}
 
 export default function FormularioBoletimBase({
     titulo,
     subtitulo,
-    tipoBoletim, // 'ROTINA', 'PE' ou 'BLOQUEIO'
-    solicitacaoId, 
+    tipoBoletim, // 'ROTINA', 'PE', 'BLOQUEIO' ou 'LIRA'
+    solicitacaoId,
     setTelaAtual,
-    opcoesCategoriasCustomizadas, // Se passado, substitui as categorias padrão
-    exibirCamposExtra // Para futuras expansões
+    opcoesCategoriasCustomizadas
 }) {
-
-    // ==========================================
-    // 🧠 GESTÃO DE ESTADO CENTRALIZADA
-    // ==========================================
     const nomeLogado = localStorage.getItem('userName') || '';
     const titularPadronizado = nomeLogado.toUpperCase();
 
     const [listaImoveis, setListaImoveis] = useState([]);
     const [modalRevisaoAberto, setModalRevisaoAberto] = useState(false);
-
     const [headerMinimizado, setHeaderMinimizado] = useState(false);
-    const [erroBairro, setErroBairro] = useState('');
 
     const [cabecalho, setCabecalho] = useState({
         regional: '',
         bairro: '',
-        zona: '',
+        zona: 'URBANA',
         codigo: '',
         desmembramento: '',
+        ciclo: '1',
+        semana: obterSemanaEpidemiologicaAtual(),
         data: new Date().toLocaleDateString('pt-BR'),
         agentes: [titularPadronizado]
     });
@@ -50,18 +56,19 @@ export default function FormularioBoletimBase({
         a2_elim: 0, b_elim: 0, c_elim: 0, d1_elim: 0, d2_elim: 0, e_elim: 0,
         observacao: '',
         larvicidaGrama: 0,
+        focoEncontrado: false,
         coletas: [],
         teveColeta: false
     });
 
-    // Estados locais temporários para o tubo atual antes de clicar em "+"
-    const [tuboInput, setTuboInput] = useState(''); // Refere-se ao Nº da Amostra
-    const [tipoDepositoTubo, setTipoDepositoTubo] = useState('A2'); // Ajustado conforme a etiqueta
+    // Estados temporários para adição de tubo de coleta
+    const [tuboInput, setTuboInput] = useState('');
+    const [tipoDepositoTubo, setTipoDepositoTubo] = useState('A2');
     const [larvasInput, setLarvasInput] = useState('');
     const [pupasInput, setPupasInput] = useState('');
 
     // ==========================================
-    // ⚙️ INTERAÇÕES E MANIPULAÇÕES DE FLUXO
+    // INTERAÇÕES E MANIPULAÇÕES DE FLUXO
     // ==========================================
     const alterarContador = (campo, operacao) => {
         setImovelAtual(prev => {
@@ -95,10 +102,27 @@ export default function FormularioBoletimBase({
         });
     };
 
+    const handleFixarCabecalho = () => {
+        if (!cabecalho.regional || !cabecalho.bairro || !cabecalho.ciclo || !cabecalho.semana) {
+            alert('Preencha Regional, Bairro, Ciclo e Semana Epidemiológica antes de continuar.');
+            return;
+        }
+        setHeaderMinimizado(true);
+    };
+
     const handleAdicionarImovel = (e) => {
         e.preventDefault();
+        if (!cabecalho.regional || !cabecalho.bairro) {
+            alert('Selecione a Regional e o Bairro no cabeçalho antes de registrar imóveis.');
+            setHeaderMinimizado(false);
+            return;
+        }
         if (!imovelAtual.endereco || !imovelAtual.numero || !imovelAtual.quarteirao) {
-            alert('⚠️ Preencha Quarteirão, Endereço e Número do imóvel!');
+            alert('Preencha Quarteirão, Endereço e Número do imóvel!');
+            return;
+        }
+        if (imovelAtual.teveColeta && imovelAtual.coletas.length === 0) {
+            alert('Você marcou que houve coleta de larvas, mas não adicionou nenhum tubo na lista.');
             return;
         }
 
@@ -106,29 +130,41 @@ export default function FormularioBoletimBase({
             setHeaderMinimizado(true);
         }
 
-        setListaImoveis([...listaImoveis, imovelAtual]);
+        const imovelParaSalvar = {
+            ...imovelAtual,
+            focoEncontrado: Boolean(imovelAtual.focoEncontrado || imovelAtual.coletas.length > 0),
+            a2_elim: imovelAtual.teveDepositoEliminado ? imovelAtual.a2_elim : 0,
+            b_elim: imovelAtual.teveDepositoEliminado ? imovelAtual.b_elim : 0,
+            c_elim: imovelAtual.teveDepositoEliminado ? imovelAtual.c_elim : 0,
+            d1_elim: imovelAtual.teveDepositoEliminado ? imovelAtual.d1_elim : 0,
+            d2_elim: imovelAtual.teveDepositoEliminado ? imovelAtual.d2_elim : 0,
+            e_elim: imovelAtual.teveDepositoEliminado ? imovelAtual.e_elim : 0
+        };
 
-        // Reset mantendo dados logísticos repetitivos da rua
+        setListaImoveis([...listaImoveis, imovelParaSalvar]);
+
+        // Reset mantendo dados repetitivos da rua (quarteirão, endereço, tipo)
         setImovelAtual(prev => ({
             ...prev,
             numero: '',
             complemento: '',
+            pendencia: 'NAO',
             a2: 0, b: 0, c: 0, d1: 0, d2: 0, e: 0,
             teveDepositoEliminado: false,
             a2_elim: 0, b_elim: 0, c_elim: 0, d1_elim: 0, d2_elim: 0, e_elim: 0,
             observacao: '',
             larvicidaGrama: 0,
-            coletas: []
+            focoEncontrado: false,
+            coletas: [],
+            teveColeta: false
         }));
     };
 
-    // Função para remover um imóvel específico da folha antes de enviar
     const handleRemoverImovel = (indexParaRemover) => {
-        const confirmacao = window.confirm("Tem certeza que deseja apagar este imóvel da ficha?");
+        const confirmacao = window.confirm('Tem certeza que deseja apagar este imóvel da ficha?');
         if (!confirmacao) return;
 
         const novaLista = listaImoveis.filter((_, index) => index !== indexParaRemover);
-
         setListaImoveis(novaLista);
 
         if (novaLista.length === 0) {
@@ -138,7 +174,13 @@ export default function FormularioBoletimBase({
 
     const handleFinalizarEEnviar = async () => {
         if (listaImoveis.length === 0) {
-            alert('⚠️ Adicione pelo menos um imóvel antes de finalizar o boletim!');
+            alert('Adicione pelo menos um imóvel antes de finalizar o boletim!');
+            return;
+        }
+        if (!cabecalho.regional || !cabecalho.bairro || !cabecalho.ciclo || !cabecalho.semana) {
+            alert('Confira Regional, Bairro, Ciclo e Semana Epidemiológica no cabeçalho antes de finalizar.');
+            setModalRevisaoAberto(false);
+            setHeaderMinimizado(false);
             return;
         }
 
@@ -154,33 +196,37 @@ export default function FormularioBoletimBase({
             };
         }).filter(Boolean);
 
+        const semanaFormatada = String(cabecalho.semana).replace(/\D/g, '').padStart(2, '0');
+
         const payloadOffline = {
-            id: tipoBoletim === 'BLOQUEIO' ? solicitacaoId : undefined, // 🟢 2. Vincula o ID da O.S. se for bloqueio
             ...cabecalho,
+            semana: semanaFormatada,
+            ciclo: String(cabecalho.ciclo).trim(),
+            solicitacao_id: tipoBoletim === 'BLOQUEIO' ? solicitacaoId : null,
             tipo_boletim: tipoBoletim,
             imoveis: listaImoveis,
             total_imoveis: listaImoveis.length,
             titular_matricula: localStorage.getItem('userMatricula') || 'DESCONHECIDO',
             equipe_parceiros: equipeComMatriculas,
+            sincronizado: false,
             data_registro: new Date().toISOString()
         };
 
         try {
             await db.fichas_soltas.add(payloadOffline);
-            alert('✅ Ficha guardada na gaveta local do tablet com sucesso!');
+            alert('Ficha guardada na gaveta local do tablet com sucesso! Vá em "Resumo Semanal" para alocar e sincronizar.');
             setListaImoveis([]);
             if (typeof setTelaAtual === 'function') {
                 setTelaAtual('campo_menu');
             }
         } catch (error) {
-            console.error("Erro ao salvar no Dexie:", error);
-            alert('❌ Erro crítico ao armazenar os dados locais no tablet.');
+            console.error('Erro ao salvar no Dexie:', error);
+            alert('Erro crítico ao armazenar os dados locais no tablet.');
         }
     };
 
     const traduzirVisita = (status) => {
         if (!status) return 'Desconhecido';
-        // Remove espaços em branco acidentais e garante que está tudo maiúsculo para comparar
         const s = status.trim().toUpperCase();
         if (s === 'NAO' || s === 'NÃO') return 'Normal';
         if (s === 'RECUSADO') return 'Recusada';
@@ -189,13 +235,12 @@ export default function FormularioBoletimBase({
     };
 
     // ==========================================
-    // 🔍 FILTROS E PREPARAÇÃO PARA O REACT-SELECT
+    // FILTROS E PREPARAÇÃO PARA O REACT-SELECT
     // ==========================================
     const bairrosFiltrados = tabelaBairros.filter(b => b.regional === cabecalho.regional);
     const agentesFiltrados = listaAgentesOficiais.filter(a => a.regional === cabecalho.regional);
     const qtdAgentesValidos = cabecalho.agentes.filter(a => a && a.trim() !== '').length;
 
-    // Converte as listas filtradas para o formato exigido pelo react-select
     const opcoesBairros = bairrosFiltrados.map(b => ({
         value: b.nome,
         label: b.nome
@@ -206,7 +251,6 @@ export default function FormularioBoletimBase({
         label: `${a.nome} - ${a.matricula}`
     }));
 
-    // Estilos para evitar zoom no celular e sobreposição
     const mobileSelectStyles = {
         control: (base) => ({
             ...base,
@@ -220,22 +264,23 @@ export default function FormularioBoletimBase({
     };
 
     // ==========================================
-    // 🧪 MANIPULAÇÃO DE TUBOS E COLETAS
+    // MANIPULAÇÃO DE TUBOS E COLETAS
     // ==========================================
     const handleAdicionarTubo = (e) => {
         e.preventDefault();
         if (!tuboInput.trim()) {
-            alert('⚠️ Digite o Nº da Amostra (Tubo)!');
+            alert('Digite o Nº da Amostra (Tubo)!');
             return;
         }
 
         if (imovelAtual.coletas.some(c => c.numeroTubo === tuboInput.trim())) {
-            alert('⚠️ Esta amostra já foi adicionada para este imóvel!');
+            alert('Esta amostra já foi adicionada para este imóvel!');
             return;
         }
 
         setImovelAtual(prev => ({
             ...prev,
+            focoEncontrado: true,
             coletas: [...prev.coletas, {
                 numeroTubo: tuboInput.trim(),
                 deposito: tipoDepositoTubo,
@@ -244,17 +289,19 @@ export default function FormularioBoletimBase({
             }]
         }));
 
-        // Limpa os campos para o próximo tubo
         setTuboInput('');
         setLarvasInput('');
         setPupasInput('');
     };
 
     const handleRemoverTubo = (indexParaRemover) => {
-        setImovelAtual(prev => ({
-            ...prev,
-            coletas: prev.coletas.filter((_, idx) => idx !== indexParaRemover)
-        }));
+        setImovelAtual(prev => {
+            const novasColetas = prev.coletas.filter((_, idx) => idx !== indexParaRemover);
+            return {
+                ...prev,
+                coletas: novasColetas
+            };
+        });
     };
 
     return (
@@ -275,13 +322,13 @@ export default function FormularioBoletimBase({
             {!headerMinimizado ? (
                 <div className="br-card p-3 mb-4">
                     <div className="text-weight-semi-bold text-up-01 text-primary-default mb-3">
-                        <i className="fas fa-map-marked-alt mr-2"></i> 1. Localidade e Parcerias
+                        <i className="fas fa-map-marked-alt mr-2"></i> 1. Localidade, Ciclo e Parcerias
                     </div>
 
                     <div className="row">
                         <div className="col-12 col-sm-4 mb-3">
                             <div className="br-select w-100">
-                                <label>Regional</label>
+                                <label>Regional *</label>
                                 <select
                                     value={cabecalho.regional}
                                     onChange={(e) => setCabecalho({ ...cabecalho, regional: e.target.value, bairro: '' })}
@@ -297,70 +344,110 @@ export default function FormularioBoletimBase({
 
                         <div className="col-12 col-sm-4 mb-3">
                             <div className="br-input w-100">
-                                <label style={{ display: 'block', marginBottom: '4px' }}>Bairro</label>
-                                {/* IMPLEMENTAÇÃO REACT-SELECT PARA BAIRROS */}
+                                <label style={{ display: 'block', marginBottom: '4px' }}>Bairro *</label>
                                 <Select
                                     options={opcoesBairros}
-                                    // O value precisa encontrar o objeto correspondente na lista
                                     value={opcoesBairros.find(opt => opt.value === cabecalho.bairro) || null}
                                     onChange={(selectedOption) => {
-                                        // selectedOption pode ser null se o usuário limpar o campo
-                                        setCabecalho({ ...cabecalho, bairro: selectedOption ? selectedOption.value : '' })
+                                        setCabecalho({ ...cabecalho, bairro: selectedOption ? selectedOption.value : '' });
                                     }}
                                     isDisabled={!cabecalho.regional}
-                                    placeholder={cabecalho.regional ? "🔍 Buscar bairro..." : "Escolha a Regional"}
+                                    placeholder={cabecalho.regional ? 'Buscar bairro...' : 'Escolha a Regional'}
                                     isClearable={true}
                                     isSearchable={true}
                                     styles={mobileSelectStyles}
-                                    noOptionsMessage={() => "Nenhum bairro encontrado"}
+                                    noOptionsMessage={() => 'Nenhum bairro encontrado'}
                                 />
                             </div>
                         </div>
 
                         <div className="col-12 col-sm-4 mb-3">
-                            <div className="br-input">
+                            <div className="br-select w-100">
                                 <label>Zona</label>
-                                <input type="text" value={cabecalho.zona} onChange={e => setCabecalho({ ...cabecalho, zona: e.target.value })} />
+                                <select
+                                    value={cabecalho.zona}
+                                    onChange={e => setCabecalho({ ...cabecalho, zona: e.target.value })}
+                                >
+                                    <option value="URBANA">Urbana</option>
+                                    <option value="RURAL">Rural</option>
+                                </select>
                             </div>
                         </div>
                     </div>
 
                     <div className="row mb-3">
-                        <div className="col-6">
+                        <div className="col-6 col-sm-3 mb-2">
                             <div className="br-input">
-                                <label>Código</label>
-                                <input type="text" placeholder="Ex: 282" value={cabecalho.codigo} onChange={e => setCabecalho({ ...cabecalho, codigo: e.target.value })} />
+                                <label>Ciclo *</label>
+                                <input
+                                    type="number"
+                                    min="1"
+                                    max="12"
+                                    placeholder="Ex: 1"
+                                    value={cabecalho.ciclo}
+                                    onChange={e => setCabecalho({ ...cabecalho, ciclo: e.target.value })}
+                                />
                             </div>
                         </div>
-                        <div className="col-6">
+                        <div className="col-6 col-sm-3 mb-2">
+                            <div className="br-input">
+                                <label>Sem. Epidem. *</label>
+                                <input
+                                    type="number"
+                                    min="1"
+                                    max="53"
+                                    placeholder="Ex: 48"
+                                    value={cabecalho.semana}
+                                    onChange={e => setCabecalho({ ...cabecalho, semana: e.target.value })}
+                                />
+                            </div>
+                        </div>
+                        <div className="col-6 col-sm-3 mb-2">
+                            <div className="br-input">
+                                <label>Código</label>
+                                <input
+                                    type="text"
+                                    placeholder="Ex: 282"
+                                    value={cabecalho.codigo}
+                                    onChange={e => setCabecalho({ ...cabecalho, codigo: e.target.value })}
+                                />
+                            </div>
+                        </div>
+                        <div className="col-6 col-sm-3 mb-2">
                             <div className="br-input">
                                 <label>Desmembramento</label>
-                                <input type="text" placeholder="Ex: *" value={cabecalho.desmembramento} onChange={e => setCabecalho({ ...cabecalho, desmembramento: e.target.value })} />
+                                <input
+                                    type="text"
+                                    placeholder="Ex: *"
+                                    value={cabecalho.desmembramento}
+                                    onChange={e => setCabecalho({ ...cabecalho, desmembramento: e.target.value })}
+                                />
                             </div>
                         </div>
                     </div>
 
                     {/* SEÇÃO DINÂMICA DE PARCEIROS */}
                     <div className="p-3 bg-secondary-02 border rounded mb-3">
-                        <div className="text-weight-medium text-down-01 text-secondary-08 mb-3">👥 Agentes em Campo</div>
+                        <div className="text-weight-medium text-down-01 text-secondary-08 mb-3">
+                            Agentes em Campo (Titular: <strong>{titularPadronizado || 'Logado'}</strong>)
+                        </div>
 
                         {cabecalho.agentes.map((agente, index) => {
-                            if (index === 0) return null; // Oculta o titular logado da edição direta
+                            if (index === 0) return null;
                             return (
                                 <div key={index} className="d-flex align-items-center mb-2" style={{ gap: '8px' }}>
                                     <div className="flex-grow-1">
-                                        {/* IMPLEMENTAÇÃO REACT-SELECT PARA AGENTES */}
                                         <Select
                                             options={opcoesAgentes}
                                             value={opcoesAgentes.find(opt => opt.value === agente) || null}
                                             onChange={(selectedOption) => {
-                                                handleNomeAgente(index, selectedOption ? selectedOption.value : '')
+                                                handleNomeAgente(index, selectedOption ? selectedOption.value : '');
                                             }}
                                             placeholder="Nome do ACE Parceiro"
                                             isClearable={true}
                                             isSearchable={true}
                                             styles={mobileSelectStyles}
-                                            noOptionsMessage={() => "Agente não encontrado"}
+                                            noOptionsMessage={() => 'Agente não encontrado'}
                                         />
                                     </div>
                                     <button className="br-button circle small" type="button" onClick={(e) => removerAgente(index, e)}>
@@ -377,27 +464,24 @@ export default function FormularioBoletimBase({
                         {qtdAgentesValidos > 1 && listaImoveis.length > 0 && (
                             <div className="mt-3 p-2 bg-success-pastel text-center rounded border border-success">
                                 <span className="text-down-01 text-secondary-09">
-                                    Produção dividida: <strong>{listaImoveis.length}</strong> imóveis &divide; <strong>{qtdAgentesValidos}</strong> agentes = <strong>{(listaImoveis.length / qtdAgentesValidos).toFixed(1)}</strong> imóveis/cada.
+                                    Produção compartilhada ({qtdAgentesValidos} agentes): <strong>{listaImoveis.length}</strong> imóveis &divide; <strong>{qtdAgentesValidos}</strong> = <strong>{(listaImoveis.length / qtdAgentesValidos).toFixed(1)}</strong> imóveis/cada.
                                 </span>
                             </div>
                         )}
                     </div>
 
-                    <button className="br-button primary block" type="button" onClick={() => setHeaderMinimizado(true)}>
+                    <button className="br-button primary block" type="button" onClick={handleFixarCabecalho}>
                         Fixar Localização e Mapear Visitas <i className="fas fa-chevron-up ml-1"></i>
                     </button>
                 </div>
-
             ) : (
-                // --- MODO MINIMIZADO ---
-                // (Pode manter o seu código do modo minimizado intacto aqui)
                 <div
                     className="br-card p-3 mb-4 d-flex justify-content-between align-items-center shadow-sm cabecalho-minimizado"
                     onClick={() => setHeaderMinimizado(false)}
                 >
                     <span className="text-weight-semi-bold cabecalho-minimizado-texto">
                         <i className="fas fa-map-pin mr-2 cabecalho-minimizado-destaque"></i>
-                        {cabecalho.bairro || 'Sem Bairro'} | Qtd ACE: {qtdAgentesValidos}
+                        {cabecalho.bairro || 'Sem Bairro'} | Ciclo {cabecalho.ciclo} • SE {cabecalho.semana} | ACEs: {qtdAgentesValidos}
                     </span>
                     <span className="text-weight-bold cabecalho-minimizado-acao">
                         Alterar <i className="fas fa-edit ml-1"></i>
@@ -414,13 +498,13 @@ export default function FormularioBoletimBase({
                 <div className="row">
                     <div className="col-4 mb-3">
                         <div className="br-input">
-                            <label>Quarteirão</label>
+                            <label>Quarteirão *</label>
                             <input type="text" placeholder="Ex: 12A" value={imovelAtual.quarteirao} onChange={e => setImovelAtual({ ...imovelAtual, quarteirao: e.target.value })} />
                         </div>
                     </div>
                     <div className="col-8 mb-3">
                         <div className="br-input">
-                            <label>Endereço</label>
+                            <label>Endereço *</label>
                             <input type="text" placeholder="Ex: Rua Cuiabá" value={imovelAtual.endereco} onChange={e => setImovelAtual({ ...imovelAtual, endereco: e.target.value })} />
                         </div>
                     </div>
@@ -429,7 +513,7 @@ export default function FormularioBoletimBase({
                 <div className="row mb-3">
                     <div className="col-6">
                         <div className="br-input">
-                            <label>Número</label>
+                            <label>Número *</label>
                             <input type="text" placeholder="Ex: 450" value={imovelAtual.numero} onChange={e => setImovelAtual({ ...imovelAtual, numero: e.target.value })} />
                         </div>
                     </div>
@@ -494,7 +578,7 @@ export default function FormularioBoletimBase({
                     </div>
                 </div>
 
-                {/* ENGENHARIA DE TRATAMENTO QUÍMICO (LARVICIDA) */}
+                {/* TRATAMENTO QUÍMICO (LARVICIDA) */}
                 {imovelAtual.a2 > 0 && (
                     <div className="br-card p-3 mb-3 bg-warning-pastel border border-warning card-larvicida">
                         <div className="text-weight-bold text-down-01 text-warning mb-1">
@@ -541,16 +625,30 @@ export default function FormularioBoletimBase({
                     )}
                 </div>
 
-                {/* ================= SEÇÃO: CONTROLE DE COLETAS (GERAL) ================= */}
+                {/* ================= SEÇÃO: CONTROLE DE COLETAS E FOCO ================= */}
                 <div
                     className="p-3 border rounded mb-3"
                     style={{
                         borderLeft: '4px solid #1351b4',
-                        /* Fica com um fundo azul bem clarinho quando marcado, igual o vermelho */
-                        backgroundColor: imovelAtual.teveColeta ? '#f4f9ff' : '#ffffff'
+                        backgroundColor: imovelAtual.teveColeta || imovelAtual.focoEncontrado ? '#f4f9ff' : '#ffffff'
                     }}
                 >
-                    {/* GATILHO - CHECKBOX */}
+                    <div className="br-checkbox mb-2">
+                        <input
+                            id="checkbox-foco-encontrado"
+                            type="checkbox"
+                            checked={imovelAtual.focoEncontrado}
+                            onChange={e => setImovelAtual(prev => ({ ...prev, focoEncontrado: e.target.checked }))}
+                        />
+                        <label
+                            htmlFor="checkbox-foco-encontrado"
+                            className="text-weight-bold m-0"
+                            style={{ color: '#b71c1c', cursor: 'pointer' }}
+                        >
+                            Foco Positivo Encontrado neste Imóvel?
+                        </label>
+                    </div>
+
                     <div className="br-checkbox">
                         <input
                             id="checkbox-teve-coleta"
@@ -561,6 +659,7 @@ export default function FormularioBoletimBase({
                                 setImovelAtual(prev => ({
                                     ...prev,
                                     teveColeta: marcado,
+                                    focoEncontrado: marcado ? true : prev.focoEncontrado,
                                     coletas: marcado ? prev.coletas : []
                                 }));
                             }}
@@ -570,18 +669,16 @@ export default function FormularioBoletimBase({
                             className="text-weight-bold m-0"
                             style={{ color: '#1351b4', cursor: 'pointer' }}
                         >
-                            Houve Coleta de Larvas na Visita?
+                            Houve Coleta de Larvas (Tubo) na Visita?
                         </label>
                     </div>
 
-                    {/* ÁREA DOS TUBOS (ABRE DENTRO DO MESMO CARD, MANTENDO A LINHA CONTÍNUA) */}
                     {imovelAtual.teveColeta && (
                         <div className="mt-3 pt-3 animate__animated animate__fadeInFast" style={{ borderTop: '1px solid #bbdefb' }}>
                             <div className="text-weight-bold mb-2" style={{ color: '#1351b4' }}>
                                 <i className="fas fa-vial mr-1"></i> Coleta de Larvas (Laboratório / Entomologia)
                             </div>
 
-                            {/* Inputs para nova coleta - Refletindo a Etiqueta da Entomologia */}
                             <div className="row align-items-end mb-3">
                                 <div className="col-sm-3 col-6 mb-2">
                                     <div className="br-input small">
@@ -639,14 +736,13 @@ export default function FormularioBoletimBase({
                                 </div>
                             </div>
 
-                            {/* Listagem de amostras vinculadas ao imóvel */}
                             {imovelAtual.coletas.length > 0 ? (
                                 <div className="p-2 border rounded bg-white">
                                     <div className="text-down-02 text-secondary-06 text-weight-medium mb-1">Amostras vinculadas a esta casa:</div>
                                     <div className="d-flex flex-wrap" style={{ gap: '6px' }}>
                                         {imovelAtual.coletas.map((col, idx) => (
                                             <span key={idx} className="br-tag small tag-tubo-lira d-flex align-items-center">
-                                                🧪 Amostra: {col.numeroTubo} | Dep: {col.deposito} | L: {col.larvas} | P: {col.pupas}
+                                                Amostra: {col.numeroTubo} | Dep: {col.deposito} | L: {col.larvas} | P: {col.pupas}
                                                 <i className="fas fa-times ml-2 text-danger" style={{ cursor: 'pointer' }} onClick={() => handleRemoverTubo(idx)}></i>
                                             </span>
                                         ))}
@@ -666,7 +762,8 @@ export default function FormularioBoletimBase({
                     <label>Observações do Imóvel (Opcional)</label>
                     <textarea
                         className="textarea-observacao"
-                        rows="2" placeholder="Ex: Cão bravo, imóvel fechado para imobiliária, foco destruído..."
+                        rows="2"
+                        placeholder="Ex: Cão bravo, imóvel fechado para imobiliária, foco destruído..."
                         value={imovelAtual.observacao}
                         onChange={e => setImovelAtual({ ...imovelAtual, observacao: e.target.value })}
                     />
@@ -689,7 +786,6 @@ export default function FormularioBoletimBase({
                         </div>
                     </div>
 
-                    {/* Exibe apenas a posição mais recente do array */}
                     <div className="p-3 border rounded mb-3 card-ultimo-imovel">
                         {(() => {
                             const ultimoIndex = listaImoveis.length - 1;
@@ -718,7 +814,7 @@ export default function FormularioBoletimBase({
                                         <i className="fas fa-trash-alt text-danger"></i>
                                     </button>
                                 </div>
-                            )
+                            );
                         })()}
                     </div>
 
@@ -745,7 +841,7 @@ export default function FormularioBoletimBase({
 
                         <div className="br-modal-body pt-3 pb-3">
                             <p className="text-secondary-07 text-down-01 mb-3">
-                                Confira a lista dos <strong>{listaImoveis.length}</strong> imóveis registrados antes de fechar a folha da rua.
+                                Confira a lista dos <strong>{listaImoveis.length}</strong> imóveis registrados (Ciclo {cabecalho.ciclo} • SE {cabecalho.semana}) antes de fechar a folha da rua.
                             </p>
 
                             <div className="br-list lista-modal-scroll">
@@ -767,13 +863,16 @@ export default function FormularioBoletimBase({
                                                     <span className="br-tag small tag-revisao-clara">
                                                         Insp: {imv.a2 + imv.b + imv.c + imv.d1 + imv.d2 + imv.e}
                                                     </span>
+                                                    {imv.focoEncontrado && (
+                                                        <span className="br-tag small bg-danger text-white text-weight-bold">FOCO</span>
+                                                    )}
                                                 </div>
 
                                                 {imv.coletas && imv.coletas.length > 0 && (
                                                     <div className="mt-1 d-flex flex-wrap" style={{ gap: '4px', paddingLeft: '2px' }}>
                                                         {imv.coletas.map((c, tIdx) => (
                                                             <span key={tIdx} className="br-tag small bg-primary-lighten text-white text-weight-bold" style={{ fontSize: '10px', backgroundColor: '#1351b4' }}>
-                                                                🧪 Tubo: {c.numeroTubo} ({c.deposito})
+                                                                Tubo: {c.numeroTubo} ({c.deposito})
                                                             </span>
                                                         ))}
                                                     </div>
@@ -795,7 +894,6 @@ export default function FormularioBoletimBase({
                             </div>
                         </div>
 
-                        {/* RODAPÉ DO MODAL — AÇÕES */}
                         <div
                             className="br-modal-footer d-flex flex-wrap justify-content-between pt-3 border-top"
                             style={{ gap: '12px' }}
@@ -813,7 +911,7 @@ export default function FormularioBoletimBase({
                                 type="button"
                                 onClick={handleFinalizarEEnviar}
                             >
-                                <i className="fas fa-check-circle mr-1"></i> Confirmar e Enviar
+                                <i className="fas fa-check-circle mr-1"></i> Confirmar e Guardar
                             </button>
                         </div>
 
