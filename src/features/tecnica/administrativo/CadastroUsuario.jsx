@@ -42,28 +42,30 @@ export default function CadastroUsuario({ setAbaAtiva }) {
             nivelAcesso: formData.nivelAcesso === 'agente_campo' ? 'AGENTE_CAMPO' : formData.nivelAcesso.toUpperCase()
         };
 
-        const URL_API = 'https://sistema-uvz-backend.onrender.com/api/usuarios';
+      const URL_API = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
+        ? 'http://localhost:8080/api/usuarios'
+        : '/api/usuarios';
 
-        fetch(URL_API, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(usuarioParaOJava)
+    fetch(URL_API, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(usuarioParaOJava)
+    })
+        .then(response => {
+            if (response.ok) {
+                alert(`✅ Usuário ${nomeTratado} cadastrado com sucesso!`);
+                setFormData({
+                    nomeCompleto: '', email: '', dataNascimento: '', sexo: '',
+                    telefone: '', matricula: '', senha: '', nivelAcesso: 'agente_campo', regional: ''
+                });
+            } else {
+                alert('❌ O servidor Java recusou o cadastro. Verifique os logs.');
+            }
         })
-            .then(response => {
-                if (response.ok) {
-                    alert(`✅ Usuário ${nomeTratado} cadastrado com sucesso e salvo no Supabase!`);
-                    setFormData({
-                        nomeCompleto: '', email: '', dataNascimento: '', sexo: '',
-                        telefone: '', matricula: '', senha: '', nivelAcesso: 'agente_campo', regional: ''
-                    });
-                } else {
-                    alert('❌ O servidor Java recusou o cadastro. Verifique os logs.');
-                }
-            })
-            .catch(error => {
-                console.error('Erro de conexão com a API:', error);
-                alert('❌ Não foi possível conectar ao servidor Spring Boot.');
-            });
+        .catch(error => {
+            console.error('Erro de conexão com a API:', error);
+            alert('❌ Não foi possível conectar ao servidor Spring Boot.');
+        });
     };
 
     return (

@@ -9,7 +9,7 @@ import FormInspecaoTerreno from './formularios-os/FormInspecaoTerreno';
 // 🌐 Configuração adaptativa da URL da API (Local vs Produção no Render)
 const API_BASE_URL = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
     ? 'http://localhost:8080'
-    : 'https://sistema-uvz-backend.onrender.com';
+    : '';
 
 export default function OrdemServico({ setTelaAtual }) {
     const [dataSolicitacao, setDataSolicitacao] = useState('');
