@@ -1,80 +1,379 @@
-/* =======================================================
-   CONSULTAS E EXPORTAÇÕES (Padrão GovBR 3.7.0)
-   ======================================================= */
+/* ==========================================================================
+   CONSULTAS, EXPORTAÇÕES OFICIAIS E CONSULTA AVANÇADA (Padrão GovBR 3.7.0)
+   ========================================================================== */
+
 .consultas-container {
     display: flex;
     flex-direction: column;
-    gap: 24px;
+    gap: 20px;
     width: 100%;
-}
-
-/* Card customizado para a seleção de base de dados */
-.select-base-card {
-    background-color: #FFFFFF;
-    border: 1px solid #E6E6E6;
-}
-
-/* =======================================================
-   PAINEL DE FILTROS DA CONSULTA
-   ======================================================= */
-.filtro-consulta-form {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-    gap: 16px;
     padding: 24px;
-    background-color: #FFFFFF;
-    border: 1px solid #888888; /* Borda nítida padrão GovBR */
-    border-radius: 4px;
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.02);
+    box-sizing: border-box;
+    font-family: "rawline", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: #1e293b;
 }
 
-/* Grupo de Input + Label */
-.filtro-grupo {
+/* Cabeçalho Principal do Módulo */
+.consultas-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid #e2e8f0;
+}
+
+.consultas-header h1 {
+    font-size: 22px;
+    font-weight: 700;
+    color: #1351b4;
+    margin: 0 0 4px 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.consultas-header p {
+    margin: 0;
+    font-size: 14px;
+    color: #64748b;
+}
+
+/* ==========================================================================
+   SELETOR DE DOCUMENTOS OFICIAIS (CARDS DE REMESSA EXTERNA)
+   ========================================================================== */
+.export-cards-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: 14px;
+}
+
+.export-doc-card {
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    padding: 16px 18px;
+    cursor: pointer;
+    text-align: left;
+    transition: all 0.2s ease;
     display: flex;
     flex-direction: column;
     gap: 8px;
+    position: relative;
+}
+
+.export-doc-card:hover {
+    border-color: #1351b4;
+    background: #f8fbff;
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(19, 81, 180, 0.08);
+}
+
+.export-doc-card.ativo {
+    border: 2px solid #1351b4;
+    background: #f0f6ff;
+    box-shadow: 0 4px 14px rgba(19, 81, 180, 0.12);
+}
+
+.export-doc-topo {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.export-doc-icone {
+    width: 38px;
+    height: 38px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 17px;
+    background: #e6f0fa;
+    color: #1351b4;
+    flex-shrink: 0;
+}
+
+.export-doc-card.ativo .export-doc-icone {
+    background: #1351b4;
+    color: #ffffff;
+}
+
+.export-doc-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.badge-destino {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 10px;
+    border-radius: 100px;
+    letter-spacing: 0.3px;
+    text-transform: uppercase;
+}
+
+.badge-destino.pncd {
+    background: #dbeafe;
+    color: #1e40af;
+    border: 1px solid #93c5fd;
+}
+
+.badge-destino.sesp {
+    background: #ccfbf1;
+    color: #0f766e;
+    border: 1px solid #5eead4;
+}
+
+.export-doc-titulo {
+    font-size: 15px;
+    font-weight: 700;
+    color: #0f172a;
+    margin: 2px 0 0 0;
+}
+
+.export-doc-desc {
+    font-size: 12.5px;
+    color: #475569;
+    margin: 0;
+    line-height: 1.4;
+}
+
+/* ==========================================================================
+   BARRA DE ABAS DE CONSULTA AVANÇADA
+   ========================================================================== */
+.consulta-tabs-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid #e2e8f0;
+}
+
+.consulta-tab-btn {
+    padding: 9px 16px;
+    border-radius: 100px;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #334155;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    transition: all 0.15s ease;
+}
+
+.consulta-tab-btn:hover {
+    border-color: #1351b4;
+    color: #1351b4;
+    background: #f8fbff;
+}
+
+.consulta-tab-btn.ativo {
+    background: #1351b4;
+    border-color: #1351b4;
+    color: #ffffff;
+}
+
+/* ==========================================================================
+   CABEÇALHO DOS SUBMÓDULOS E BOTÕES DE AÇÃO
+   ========================================================================== */
+.modulo-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 14px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid #f1f5f9;
+}
+
+.modulo-header h2 {
+    font-size: 18px;
+    font-weight: 700;
+    color: #0f172a;
+    margin: 0 0 3px 0;
+}
+
+.modulo-header p {
+    font-size: 13.5px;
+    color: #64748b;
+    margin: 0;
+}
+
+.acoes-exportacao {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+.btn-excel,
+.btn-export-primary,
+.btn-export-sesp,
+.btn-export-outline {
+    padding: 9px 18px;
+    border-radius: 100px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    border: none;
+    transition: all 0.2s ease;
+    white-space: nowrap;
+}
+
+.btn-excel {
+    background-color: #168821;
+    color: #ffffff;
+}
+
+.btn-excel:hover:not(:disabled) {
+    background-color: #126b1a;
+}
+
+.btn-export-primary {
+    background-color: #1351b4;
+    color: #ffffff;
+}
+
+.btn-export-primary:hover:not(:disabled) {
+    background-color: #0c326f;
+}
+
+.btn-export-sesp {
+    background-color: #0d9488;
+    color: #ffffff;
+}
+
+.btn-export-sesp:hover:not(:disabled) {
+    background-color: #0f766e;
+}
+
+.btn-export-outline {
+    background-color: #ffffff;
+    color: #1351b4;
+    border: 1.5px solid #1351b4;
+}
+
+.btn-export-outline:hover:not(:disabled) {
+    background-color: #f0f6ff;
+}
+
+.btn-excel:disabled,
+.btn-export-primary:disabled,
+.btn-export-sesp:disabled,
+.btn-export-outline:disabled {
+    background-color: #e2e8f0;
+    color: #94a3b8;
+    border-color: #cbd5e1;
+    cursor: not-allowed;
+}
+
+/* ==========================================================================
+   PAINEL DE FILTROS (CLEAN GOV.BR)
+   ========================================================================== */
+.painel-filtros-card {
+    background-color: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 18px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.filtro-consulta-form {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+    gap: 14px;
+    padding: 18px 20px;
+    background-color: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+}
+
+.painel-filtros-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+    gap: 12px;
+    align-items: end;
+}
+
+.filtro-grupo {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
 }
 
 .filtro-grupo label {
-    font-size: 14px;
-    font-weight: 600;
-    color: #333333;
+    font-size: 11.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+    color: #475569;
 }
 
-/* Customização dos Inputs, Selects e Calendário Nativo */
 .filtro-grupo input,
 .filtro-grupo select {
     width: 100%;
-    padding: 10px 12px;
-    background-color: #FFFFFF;
-    color: #333333;
-    border: 1px solid #888888;
-    border-radius: 4px;
-    font-size: 14px;
+    height: 38px;
+    padding: 0 11px;
+    background-color: #ffffff;
+    color: #0f172a;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    font-size: 13.5px;
     font-family: inherit;
-    transition: all 0.2s ease;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
     box-sizing: border-box;
 }
 
-/* Mantém o ícone do calendário visível e nítido no tema claro */
-.filtro-grupo input[type="date"]::-webkit-calendar-picker-indicator {
-    filter: none;
-    cursor: pointer;
-}
-
-/* Foco de Acessibilidade GovBR */
 .filtro-grupo input:focus,
 .filtro-grupo select:focus {
     outline: none;
-    border-color: #1351B4;
-    box-shadow: 0 0 0 3px rgba(19, 81, 180, 0.4);
+    border-color: #1351b4;
+    box-shadow: 0 0 0 3px rgba(19, 81, 180, 0.15);
 }
 
 .filtro-grupo input::placeholder {
-    color: #777777;
+    color: #94a3b8;
 }
 
-/* Container e Botão Filtrar */
+.painel-filtros-rodape {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding-top: 12px;
+    border-top: 1px solid #e2e8f0;
+}
+
+.checkbox-inline-gov {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: #334155;
+    cursor: pointer;
+    user-select: none;
+}
+
+.checkbox-inline-gov input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    accent-color: #1351b4;
+    cursor: pointer;
+}
+
 .btn-filtrar-container {
     display: flex;
     align-items: flex-end;
@@ -82,15 +381,16 @@
 
 .btn-filtrar {
     width: 100%;
-    padding: 12px;
-    background-color: #1351B4; /* Azul Oficial */
-    color: #FFFFFF;
+    height: 38px;
+    padding: 0 16px;
+    background-color: #1351b4;
+    color: #ffffff;
     border: none;
-    border-radius: 20px; /* Botão arredondado padrão GovBR */
+    border-radius: 100px;
     cursor: pointer;
-    font-weight: 600;
-    font-size: 14px;
-    display: flex;
+    font-weight: 700;
+    font-size: 13.5px;
+    display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 8px;
@@ -98,163 +398,262 @@
 }
 
 .btn-filtrar:hover:not(:disabled) {
-    background-color: #0C326F;
+    background-color: #0c326f;
 }
 
 .btn-filtrar:disabled {
-    background-color: #E6E6E6;
-    color: #888888;
+    background-color: #cbd5e1;
+    color: #64748b;
     cursor: not-allowed;
-    border: 1px solid #CCCCCC;
 }
 
-/* =======================================================
-   SEÇÃO AVANÇADA / SELEÇÃO DE COLUNAS
-   ======================================================= */
+/* Sub-abas internas (ex.: Produtividade por Agente vs Imóveis Detalhados) */
+.subtabs-visao {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.subtab-pill {
+    padding: 8px 16px;
+    border-radius: 100px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    border: 1.5px solid #cbd5e1;
+    background: #ffffff;
+    color: #334155;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    transition: all 0.15s ease;
+}
+
+.subtab-pill:hover {
+    border-color: #1351b4;
+    color: #1351b4;
+}
+
+.subtab-pill.ativo {
+    background: #1351b4;
+    border-color: #1351b4;
+    color: #ffffff;
+}
+
+/* ==========================================================================
+   KPIs E AVISOS
+   ========================================================================== */
+.kpi-grid-consultas {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+    gap: 12px;
+}
+
+.kpi-card-consulta {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-left: 4px solid #1351b4;
+    border-radius: 8px;
+    padding: 14px 16px;
+}
+
+.kpi-card-consulta span {
+    font-size: 11px;
+    font-weight: 700;
+    color: #64748b;
+    display: block;
+    text-transform: uppercase;
+}
+
+.kpi-card-consulta strong {
+    display: block;
+    margin-top: 6px;
+    font-size: 20px;
+    color: #0f172a;
+}
+
+.aviso-integracao-sesp {
+    background: #f0fdfa;
+    border: 1px solid #99f6e4;
+    border-left: 4px solid #0d9488;
+    border-radius: 6px;
+    padding: 12px 16px;
+    font-size: 13px;
+    color: #134e4a;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+/* ==========================================================================
+   SEÇÃO AVANÇADA (CUSTOMIZAÇÃO DE COLUNAS)
+   ========================================================================== */
 .secao-avancada {
-    background-color: #F8F9FA;
-    border: 1px solid #E6E6E6;
-    border-radius: 4px;
-    padding: 16px;
+    background-color: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 12px 16px;
 }
 
 .toggle-avancado-btn {
     background: none;
     border: none;
-    color: #1351B4;
+    color: #1351b4;
     cursor: pointer;
-    font-size: 14px;
+    font-size: 13.5px;
     font-weight: 600;
-    display: flex;
+    display: inline-flex;
     align-items: center;
     gap: 8px;
     padding: 0;
 }
 
 .toggle-avancado-btn:hover {
-    color: #0C326F;
+    color: #0c326f;
     text-decoration: underline;
 }
 
 .painel-colunas {
-    margin-top: 16px;
-    padding-top: 16px;
-    border-top: 1px solid #E6E6E6;
-}
-
-.painel-colunas p {
-    font-size: 14px;
-    color: #333333;
-    margin-bottom: 12px;
-    font-weight: 600;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid #e2e8f0;
 }
 
 .grid-checkbox-colunas {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-    gap: 12px;
+    grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+    gap: 10px;
 }
 
 .label-checkbox {
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 14px;
-    color: #333333;
+    font-size: 13px;
+    color: #334155;
     cursor: pointer;
     user-select: none;
 }
 
 .label-checkbox input[type="checkbox"] {
-    width: 18px;
-    height: 18px;
-    accent-color: #1351B4; /* Cor azul do Governo no check */
+    width: 16px;
+    height: 16px;
+    accent-color: #1351b4;
     cursor: pointer;
 }
 
-/* =======================================================
-   TABELA TÉCNICA DE DADOS (Padrão br-table)
-   ======================================================= */
+/* ==========================================================================
+   TABELAS DE DADOS
+   ========================================================================== */
 .tabela-scroll-container {
     overflow-x: auto;
-    max-height: 480px;
-    border: 1px solid #CCCCCC;
-    border-radius: 4px;
-    background-color: #FFFFFF;
-    margin-top: 16px;
+    max-height: 520px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    background-color: #ffffff;
 }
 
 .tabela-tecnica {
     width: 100%;
     border-collapse: collapse;
-    font-size: 14px;
-    color: #333333;
+    font-size: 13px;
+    color: #1e293b;
 }
 
 .tabela-tecnica thead {
     position: sticky;
     top: 0;
-    z-index: 1;
-    background-color: #F8F9FA;
+    z-index: 2;
 }
 
 .tabela-tecnica th {
-    padding: 14px 16px;
+    padding: 11px 12px;
     text-align: left;
-    font-weight: 600;
-    color: #333333;
-    border-bottom: 2px solid #CCCCCC;
-    background-color: #F8F9FA;
+    font-weight: 700;
+    font-size: 12px;
+    color: #334155;
+    border-bottom: 2px solid #cbd5e1;
+    background-color: #f8fafc;
+    white-space: nowrap;
 }
 
 .tabela-tecnica td {
-    padding: 14px 16px;
-    border-bottom: 1px solid #E6E6E6;
-    background-color: #FFFFFF;
+    padding: 10px 12px;
+    border-bottom: 1px solid #f1f5f9;
+    background-color: #ffffff;
+    white-space: nowrap;
 }
 
-/* Linhas alternadas para facilitar o rastreamento ocular */
 .tabela-tecnica tbody tr:nth-child(even) td {
-    background-color: #FAFAFA;
+    background-color: #f8fafc;
 }
 
 .tabela-tecnica tbody tr:hover td {
-    background-color: #F4F8FB; /* Destaque sutil no hover */
+    background-color: #eff6ff;
+}
+
+.tabela-tecnica tfoot td {
+    padding: 11px 12px;
+    background-color: #e2e8f0;
+    font-weight: 700;
+    color: #0f172a;
+    border-top: 2px solid #94a3b8;
+    position: sticky;
+    bottom: 0;
+}
+
+.tabela-pncd th,
+.tabela-pncd td {
+    text-align: center;
+}
+
+.tabela-pncd th.col-esq,
+.tabela-pncd td.col-esq {
+    text-align: left;
 }
 
 .txt-center {
     text-align: center !important;
 }
 
-/* =======================================================
-   BADGES DE STATUS / MESSAGES
-   ======================================================= */
+/* ==========================================================================
+   BADGES E MENSAGENS
+   ========================================================================== */
 .badge-status {
-    padding: 4px 12px;
+    padding: 3px 10px;
     border-radius: 100px;
-    font-size: 12px;
-    font-weight: 600;
+    font-size: 11.5px;
+    font-weight: 700;
     display: inline-block;
 }
 
 .badge-status.lido {
-    background-color: #E3F2FD;
-    color: #1351B4;
-    border: 1px solid #85B4F2;
+    background-color: #e0f2fe;
+    color: #0369a1;
+    border: 1px solid #7dd3fc;
 }
 
 .badge-status.aguardando {
-    background-color: #FFF3E0;
-    color: #E65100;
-    border: 1px solid #FFCC80;
+    background-color: #fee2e2;
+    color: #b91c1c;
+    border: 1px solid #fca5a5;
 }
 
 .erro-mensagem {
-    color: #E52207;
-    background-color: #FDF1F0;
+    color: #991b1b;
+    background-color: #fef2f2;
     padding: 12px 16px;
-    border-radius: 4px;
-    border: 1px solid #F5C2BE;
-    font-size: 14px;
+    border-radius: 6px;
+    border: 1px solid #fecaca;
+    font-size: 13.5px;
     font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+@media (max-width: 768px) {
+    .consultas-container {
+        padding: 16px 12px;
+    }
 }

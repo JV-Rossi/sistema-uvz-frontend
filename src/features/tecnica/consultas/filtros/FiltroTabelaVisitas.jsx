@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import api from '../../../../core/api';
 
 export default function FiltroTabelaVisitas() {
-    // 'agentes' = Produtividade Consolidada por ACE | 'detalhado' = Ficha Espelho (Imóvel a Imóvel)
     const [modoExtracao, setModoExtracao] = useState('agentes');
 
     const [resultadosDetalhados, setResultadosDetalhados] = useState([]);
@@ -44,22 +43,10 @@ export default function FiltroTabelaVisitas() {
     ];
 
     const [colunasAtivas, setColunasAtivas] = useState({
-        id: true,
-        dataVisita: true,
-        regional: true,
-        tipoBoletim: true,
-        ciclo: true,
-        semana: true,
-        titularMatricula: true,
-        equipeParceiros: true,
-        bairro: true,
-        quarteirao: true,
-        endereco: false,
-        numero: false,
-        tipo: true,
-        pendencia: true,
-        focoEncontrado: true,
-        larvicidaGrama: false
+        id: true, dataVisita: true, regional: true, tipoBoletim: true,
+        ciclo: true, semana: true, titularMatricula: true, equipeParceiros: true,
+        bairro: true, quarteirao: true, endereco: false, numero: false,
+        tipo: true, pendencia: true, focoEncontrado: true, larvicidaGrama: false
     });
 
     const handleInputChange = (e) => {
@@ -89,8 +76,6 @@ export default function FiltroTabelaVisitas() {
 
         try {
             const params = montarParams();
-
-            // Consulta simultaneamente o consolidado por agente e a lista detalhada de visitas
             const [resAgentes, resVisitas] = await Promise.all([
                 api.get(`/visitas/produtividade-agentes?${params.toString()}`),
                 api.get(`/visitas/pesquisa?${params.toString()}`)
@@ -106,35 +91,32 @@ export default function FiltroTabelaVisitas() {
         }
     };
 
+    const baixarArquivoCsv = (conteudoCsv, nomeArquivo) => {
+        const blob = new Blob([`\uFEFF${conteudoCsv}`], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.setAttribute('download', nomeArquivo);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+    };
+
     const exportarCsv = () => {
         if (modoExtracao === 'agentes') {
             if (resultadosAgentes.length === 0) return;
 
             const cabecalho = [
-                'Matrícula',
-                'Nome do Agente',
-                'Regional',
-                'Total Imóveis',
-                'Trabalhados',
-                'Fechados',
-                'Recusados',
-                'Depósitos Inspecionados',
-                'Depósitos Eliminados',
-                'Focos Encontrados',
-                'Larvicida (g)'
+                'Matrícula', 'Nome do Agente', 'Regional', 'Total Imóveis', 'Trabalhados',
+                'Fechados', 'Recusados', 'Depósitos Inspecionados', 'Depósitos Eliminados',
+                'Focos Encontrados', 'Larvicida (g)'
             ].join(';');
 
             const linhas = resultadosAgentes.map(ag => [
-                ag.matricula ?? '',
-                ag.nome ?? '',
-                ag.regional ?? '',
-                ag.totalImoveis ?? 0,
-                ag.trabalhados ?? 0,
-                ag.fechados ?? 0,
-                ag.recusados ?? 0,
-                ag.depositosInspecionados ?? 0,
-                ag.depositosEliminados ?? 0,
-                ag.focosEncontrados ?? 0,
+                ag.matricula ?? '', ag.nome ?? '', ag.regional ?? '',
+                ag.totalImoveis ?? 0, ag.trabalhados ?? 0, ag.fechados ?? 0, ag.recusados ?? 0,
+                ag.depositosInspecionados ?? 0, ag.depositosEliminados ?? 0, ag.focosEncontrados ?? 0,
                 String(ag.larvicidaGramas ?? 0).replace('.', ',')
             ].join(';'));
 
@@ -164,18 +146,6 @@ export default function FiltroTabelaVisitas() {
         }
     };
 
-    const baixarArquivoCsv = (conteudoCsv, nomeArquivo) => {
-        const blob = new Blob([`\uFEFF${conteudoCsv}`], { type: 'text/csv;charset=utf-8;' });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = url;
-        link.setAttribute('download', nomeArquivo);
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        URL.revokeObjectURL(url);
-    };
-
     const qtdAtual = modoExtracao === 'agentes' ? resultadosAgentes.length : resultadosDetalhados.length;
 
     return (
@@ -183,36 +153,40 @@ export default function FiltroTabelaVisitas() {
             <div className="modulo-header">
                 <div>
                     <h2>Produção de Campo e Visitas (ACE)</h2>
-                    <p>Extraia a produção consolidada por agente (titular e dupla) ou o histórico detalhado de imóveis.</p>
+                    <p>Consulte a produtividade consolidada por agente (titular e dupla) ou o histórico imóvel a imóvel.</p>
                 </div>
-                <button className="btn-excel" onClick={exportarCsv} disabled={qtdAtual === 0}>
-                    🟢 Exportar {modoExtracao === 'agentes' ? 'Produção por Agente' : 'Visitas'} (.csv)
-                </button>
+
+                <div className="acoes-exportacao">
+                    <button type="button" className="btn-excel" onClick={exportarCsv} disabled={qtdAtual === 0}>
+                        <i className="fas fa-file-csv"></i>
+                        Exportar {modoExtracao === 'agentes' ? 'Produtividade' : 'Visitas'} (.csv)
+                    </button>
+                </div>
             </div>
 
-            {/* SELETOR DE VISÃO PARA O RT */}
-            <div className="d-flex flex-wrap mb-3" style={{ gap: '10px' }}>
+            {/* SELETOR DE VISÃO */}
+            <div className="subtabs-visao">
                 <button
                     type="button"
-                    className={`br-button small ${modoExtracao === 'agentes' ? 'primary' : 'secondary'}`}
+                    className={`subtab-pill ${modoExtracao === 'agentes' ? 'ativo' : ''}`}
                     onClick={() => setModoExtracao('agentes')}
                 >
-                    <i className="fas fa-user-check mr-1"></i>
+                    <i className="fas fa-user-check"></i>
                     Produtividade por Agente ({resultadosAgentes.length})
                 </button>
                 <button
                     type="button"
-                    className={`br-button small ${modoExtracao === 'detalhado' ? 'primary' : 'secondary'}`}
+                    className={`subtab-pill ${modoExtracao === 'detalhado' ? 'ativo' : ''}`}
                     onClick={() => setModoExtracao('detalhado')}
                 >
-                    <i className="fas fa-list-alt mr-1"></i>
+                    <i className="fas fa-list-alt"></i>
                     Imóveis Detalhados ({resultadosDetalhados.length})
                 </button>
             </div>
 
             <form onSubmit={consultar} className="filtro-consulta-form">
                 <div className="filtro-grupo">
-                    <label>Matrícula / Quarteirão / Cód.:</label>
+                    <label>Matrícula / Quarteirão / Cód.</label>
                     <input
                         type="text"
                         name="termoGeral"
@@ -223,7 +197,7 @@ export default function FiltroTabelaVisitas() {
                 </div>
 
                 <div className="filtro-grupo">
-                    <label>Regional:</label>
+                    <label>Regional</label>
                     <select name="regional" value={filtros.regional} onChange={handleInputChange}>
                         <option value="">Todas</option>
                         <option value="NORTE">Norte</option>
@@ -234,7 +208,7 @@ export default function FiltroTabelaVisitas() {
                 </div>
 
                 <div className="filtro-grupo">
-                    <label>Bairro:</label>
+                    <label>Bairro</label>
                     <input
                         type="text"
                         name="bairro"
@@ -245,7 +219,7 @@ export default function FiltroTabelaVisitas() {
                 </div>
 
                 <div className="filtro-grupo">
-                    <label>Tipo Boletim:</label>
+                    <label>Tipo Boletim</label>
                     <select name="tipoBoletim" value={filtros.tipoBoletim} onChange={handleInputChange}>
                         <option value="">Todos</option>
                         <option value="ROTINA">Rotina</option>
@@ -256,12 +230,12 @@ export default function FiltroTabelaVisitas() {
                 </div>
 
                 <div className="filtro-grupo">
-                    <label>Ano Epidem.:</label>
+                    <label>Ano Epidem.</label>
                     <input type="number" name="ano" value={filtros.ano} onChange={handleInputChange} />
                 </div>
 
                 <div className="filtro-grupo">
-                    <label>Ciclo:</label>
+                    <label>Ciclo</label>
                     <select name="ciclo" value={filtros.ciclo} onChange={handleInputChange}>
                         <option value="">Todos</option>
                         <option value="1">1</option>
@@ -274,7 +248,7 @@ export default function FiltroTabelaVisitas() {
                 </div>
 
                 <div className="filtro-grupo">
-                    <label>Semana (SE):</label>
+                    <label>Semana (SE)</label>
                     <input
                         type="number"
                         min="1"
@@ -287,18 +261,18 @@ export default function FiltroTabelaVisitas() {
                 </div>
 
                 <div className="filtro-grupo">
-                    <label>Data Início:</label>
+                    <label>Data Início</label>
                     <input type="date" name="dataInicio" value={filtros.dataInicio} onChange={handleInputChange} />
                 </div>
 
                 <div className="filtro-grupo">
-                    <label>Data Fim:</label>
+                    <label>Data Fim</label>
                     <input type="date" name="dataFim" value={filtros.dataFim} onChange={handleInputChange} />
                 </div>
 
                 {modoExtracao === 'detalhado' && (
                     <div className="filtro-grupo">
-                        <label>Situação / Foco:</label>
+                        <label>Situação / Foco</label>
                         <select name="status" value={filtros.status} onChange={handleInputChange}>
                             <option value="">Todos</option>
                             <option value="TRABALHADO">Normal (Trabalhado)</option>
@@ -312,7 +286,8 @@ export default function FiltroTabelaVisitas() {
 
                 <div className="btn-filtrar-container">
                     <button type="submit" className="btn-filtrar" disabled={loading}>
-                        {loading ? 'Buscando...' : '🔍 Filtrar'}
+                        <i className={`fas ${loading ? 'fa-spinner fa-spin' : 'fa-search'}`}></i>
+                        {loading ? 'Buscando...' : 'Filtrar'}
                     </button>
                 </div>
             </form>
@@ -324,7 +299,8 @@ export default function FiltroTabelaVisitas() {
                         className="toggle-avancado-btn"
                         onClick={() => setAvancadoAberto(!avancadoAberto)}
                     >
-                        {avancadoAberto ? '▲ Ocultar Configurações' : '⚙️ Customizar Colunas da Ficha Espelho'}
+                        <i className={`fas ${avancadoAberto ? 'fa-chevron-up' : 'fa-cog'}`}></i>
+                        {avancadoAberto ? 'Ocultar Configurações de Colunas' : 'Customizar Colunas da Ficha Espelho'}
                     </button>
                     {avancadoAberto && (
                         <div className="painel-colunas">
@@ -345,9 +321,12 @@ export default function FiltroTabelaVisitas() {
                 </div>
             )}
 
-            {erro && <div className="erro-mensagem">⚠️ {erro}</div>}
+            {erro && (
+                <div className="erro-mensagem">
+                    <i className="fas fa-exclamation-triangle"></i> {erro}
+                </div>
+            )}
 
-            {/* TABELA 1: PRODUTIVIDADE CONSOLIDADA POR AGENTE */}
             {modoExtracao === 'agentes' ? (
                 <div className="tabela-scroll-container">
                     <table className="tabela-tecnica">
@@ -369,7 +348,7 @@ export default function FiltroTabelaVisitas() {
                         <tbody>
                             {resultadosAgentes.length === 0 ? (
                                 <tr>
-                                    <td colSpan={11} className="txt-center" style={{ padding: '30px', color: '#656575' }}>
+                                    <td colSpan={11} className="txt-center" style={{ padding: '28px', color: '#64748b' }}>
                                         Clique em "Filtrar" para carregar a produtividade dos agentes no período selecionado.
                                     </td>
                                 </tr>
@@ -398,7 +377,6 @@ export default function FiltroTabelaVisitas() {
                     </table>
                 </div>
             ) : (
-                /* TABELA 2: HISTÓRICO DETALHADO IMÓVEL A IMÓVEL */
                 <div className="tabela-scroll-container">
                     <table className="tabela-tecnica">
                         <thead>
@@ -409,7 +387,7 @@ export default function FiltroTabelaVisitas() {
                         <tbody>
                             {resultadosDetalhados.length === 0 ? (
                                 <tr>
-                                    <td colSpan={20} className="txt-center" style={{ padding: '30px', color: '#656575' }}>
+                                    <td colSpan={20} className="txt-center" style={{ padding: '28px', color: '#64748b' }}>
                                         Nenhum dado de visitas carregado.
                                     </td>
                                 </tr>

@@ -1,36 +1,36 @@
 import React, { useState } from 'react';
 
-// 📁 SETOR: ADMINISTRATIVO
+// SETOR: ADMINISTRATIVO
 import OrdemServico from './administrativo/OrdemServico';
 import CadastroUsuario from './administrativo/CadastroUsuario';
 import GerenciarUsuarios from './administrativo/GerenciarUsuarios';
 
-// 📁 SETOR: EPIZOOTIAS
+// SETOR: EPIZOOTIAS
 import EpizootiaBusca from './Epizootias/EpizootiaBusca';
 import EpizootiaAnalises from './Epizootias/EpizootiaAnalises';
 import MonitorTemperatura from './Epizootias/MonitorTemperatura';
 
-// 📁 SETOR: SINANTROPIA
+// SETOR: SINANTROPIA
 import AnaliseLarvas from './sinantropia/AnaliseLarvas';
 import SinantropiaBuscaAtiva from './sinantropia/SinantropiaBuscaAtiva';
 import SinantropiaAnalises from './sinantropia/SinantropiaAnalises';
 
-// 📁 SETOR: SUPERVISORES
+// SETOR: SUPERVISORES
 import DistribuidorTrabalho from './supervisao/DistribuidorTrabalho';
 import ProgramacaoBloqueios from './supervisao/ProgramacaoBloqueios';
 import GeradorReuniaoSemanal from './supervisao/GeradorReuniaoSemanal';
 import InspecaoTerrenos from './supervisao/InspecaoTerrenos';
 
-// 📁 SETOR: RESPONSÁVEIS TÉCNICOS
+// SETOR: RESPONSÁVEIS TÉCNICOS
 import ValidacaoBloqueios from './responsaveis-tecnicos/ValidacaoBloqueios';
 import ValidacaoSinantropia from './responsaveis-tecnicos/ValidacaoSinantropia';
 
-// 📁 SETOR: CONSULTAS E RELATÓRIOS
-import ConsultasExportacoes from './consultas/ConsultasExportacoes';
+// SETOR: CONSULTAS E RELATÓRIOS
 import IndicadoresRelatorios from './consultas/IndicadoresRelatorios';
-import TabelaResumoPNCD from './consultas/TabelaResumoPNCD';
+import ExportacoesOficiais from './consultas/ExportacoesOficiais';
+import ConsultaAvancada from './consultas/ConsultaAvancada';
 
-// 📁 SETOR: BORRIFAÇÃO
+// SETOR: BORRIFAÇÂO
 import BloqueioQuimico from './borrifacao/BloqueioQuimico';
 
 import './PainelTecnico.css';
@@ -44,7 +44,6 @@ export default function PainelTecnico({ setTelaAtual }) {
         setPastaAberta(pastaAberta === nomeDaPasta ? null : nomeDaPasta);
     };
 
-    // Navega para a aba e recolhe o menu no celular automaticamente
     const navegarPara = (aba) => {
         setAbaAtiva(aba);
         setSidebarAberta(false);
@@ -53,7 +52,7 @@ export default function PainelTecnico({ setTelaAtual }) {
     return (
         <div className="tecnico-container ds-gov-layout">
 
-            {/* 📱 BARRA SUPERIOR EXCLUSIVA PARA CELULAR / TABLET */}
+            {/* BARRA SUPERIOR EXCLUSIVA PARA CELULAR / TABLET */}
             <header className="mobile-header">
                 <button
                     className="mobile-menu-toggle"
@@ -68,13 +67,13 @@ export default function PainelTecnico({ setTelaAtual }) {
                 </div>
             </header>
 
-            {/* 🌑 BACKDROP (Fundo escuro que fecha a sidebar ao tocar fora) */}
+            {/* BACKDROP MOBILE */}
             <div
                 className={`sidebar-backdrop ${sidebarAberta ? 'ativo' : ''}`}
                 onClick={() => setSidebarAberta(false)}
             />
 
-            {/* ⬅️ BARRA LATERAL (DRAWER NO MOBILE) */}
+            {/* BARRA LATERAL */}
             <aside className={`tecnico-sidebar br-menu ${sidebarAberta ? 'sidebar-aberta' : ''}`}>
 
                 <button
@@ -93,7 +92,7 @@ export default function PainelTecnico({ setTelaAtual }) {
 
                 <nav className="sidebar-menu mt-3">
 
-                    {/* 📁 SETOR 1: ADMINISTRATIVO */}
+                    {/* SETOR 1: ADMINISTRATIVO */}
                     <div className="menu-folder">
                         <button className={`folder-btn br-button block ${pastaAberta === 'administrativo' ? 'active' : ''}`} onClick={() => togglePasta('administrativo')}>
                             <i className={`fas ${pastaAberta === 'administrativo' ? 'fa-folder-open' : 'fa-folder'} mr-2`} aria-hidden="true"></i>
@@ -116,7 +115,7 @@ export default function PainelTecnico({ setTelaAtual }) {
                         )}
                     </div>
 
-                    {/* 📁 SETOR 2: SINANTROPIA */}
+                    {/* SETOR 2: SINANTROPIA */}
                     <div className="menu-folder">
                         <button className={`folder-btn br-button block ${pastaAberta === 'sinantropia' ? 'active' : ''}`} onClick={() => togglePasta('sinantropia')}>
                             <i className={`fas ${pastaAberta === 'sinantropia' ? 'fa-folder-open' : 'fa-folder'} mr-2`} aria-hidden="true"></i>
@@ -139,7 +138,7 @@ export default function PainelTecnico({ setTelaAtual }) {
                         )}
                     </div>
 
-                    {/* 📁 SETOR 3: EPIZOOTIAS */}
+                    {/* SETOR 3: EPIZOOTIAS */}
                     <div className="menu-folder">
                         <button className={`folder-btn br-button block ${pastaAberta === 'epizootias' ? 'active' : ''}`} onClick={() => togglePasta('epizootias')}>
                             <i className={`fas ${pastaAberta === 'epizootias' ? 'fa-folder-open' : 'fa-folder'} mr-2`} aria-hidden="true"></i>
@@ -157,7 +156,7 @@ export default function PainelTecnico({ setTelaAtual }) {
                                 </button>
                                 <button
                                     className={`menu-btn br-button block ${abaAtiva === 'monitor-temperatura' ? 'active text-primary' : ''}`}
-                                    onClick={() => setAbaAtiva('monitor-temperatura')}
+                                    onClick={() => navegarPara('monitor-temperatura')}
                                 >
                                     <i className="fas fa-thermometer-half mr-2" aria-hidden="true"></i> Monitor de Temperatura
                                 </button>
@@ -165,7 +164,7 @@ export default function PainelTecnico({ setTelaAtual }) {
                         )}
                     </div>
 
-                    {/* 📁 SETOR 4: SUPERVISORES */}
+                    {/* SETOR 4: SUPERVISORES */}
                     <div className="menu-folder">
                         <button className={`folder-btn br-button block ${pastaAberta === 'supervisao' ? 'active' : ''}`} onClick={() => togglePasta('supervisao')}>
                             <i className={`fas ${pastaAberta === 'supervisao' ? 'fa-folder-open' : 'fa-folder'} mr-2`} aria-hidden="true"></i>
@@ -191,7 +190,7 @@ export default function PainelTecnico({ setTelaAtual }) {
                         )}
                     </div>
 
-                    {/* 📁 SETOR 5: RESPONSÁVEIS TÉCNICOS */}
+                    {/* SETOR 5: RESPONSÁVEIS TÉCNICOS */}
                     <div className="menu-folder">
                         <button className={`folder-btn br-button block ${pastaAberta === 'responsaveis' ? 'active' : ''}`} onClick={() => togglePasta('responsaveis')}>
                             <i className={`fas ${pastaAberta === 'responsaveis' ? 'fa-folder-open' : 'fa-folder'} mr-2`} aria-hidden="true"></i>
@@ -211,7 +210,7 @@ export default function PainelTecnico({ setTelaAtual }) {
                         )}
                     </div>
 
-                    {/* 📁 SETOR 6: BORRIFAÇÃO */}
+                    {/* SETOR 6: BORRIFAÇÂO */}
                     <div className="menu-folder">
                         <button className={`folder-btn br-button block ${pastaAberta === 'borrifacao' ? 'active' : ''}`} onClick={() => togglePasta('borrifacao')}>
                             <i className={`fas ${pastaAberta === 'borrifacao' ? 'fa-folder-open' : 'fa-folder'} mr-2`} aria-hidden="true"></i>
@@ -228,7 +227,7 @@ export default function PainelTecnico({ setTelaAtual }) {
                         )}
                     </div>
 
-                    {/* 📁 SETOR 7: CONSULTAS E RELATÓRIOS */}
+                    {/* SETOR 7: CONSULTAS E RELATÓRIOS (REESTRUTURADO) */}
                     <div className="menu-folder">
                         <button className={`folder-btn br-button block ${pastaAberta === 'consultas-relatorios' ? 'active' : ''}`} onClick={() => togglePasta('consultas-relatorios')}>
                             <i className={`fas ${pastaAberta === 'consultas-relatorios' ? 'fa-folder-open' : 'fa-folder'} mr-2`} aria-hidden="true"></i>
@@ -241,11 +240,11 @@ export default function PainelTecnico({ setTelaAtual }) {
                                 <button className={`menu-btn br-button block ${abaAtiva === 'dashboards' ? 'active text-primary' : ''}`} onClick={() => navegarPara('dashboards')}>
                                     <i className="fas fa-chart-pie mr-2" aria-hidden="true"></i> Indicadores e Relatórios
                                 </button>
-                                <button className={`menu-btn br-button block ${abaAtiva === 'consultas' ? 'active text-primary' : ''}`} onClick={() => navegarPara('consultas')}>
-                                    <i className="fas fa-search mr-2" aria-hidden="true"></i> Consultas & Exportação
+                                <button className={`menu-btn br-button block ${abaAtiva === 'exportacoes-oficiais' ? 'active text-primary' : ''}`} onClick={() => navegarPara('exportacoes-oficiais')}>
+                                    <i className="fas fa-file-export mr-2" aria-hidden="true"></i> Exportações Oficiais
                                 </button>
-                                <button className={`menu-btn br-button block ${abaAtiva === 'resumo-pncd' ? 'active text-primary' : ''}`} onClick={() => navegarPara('resumo-pncd')}>
-                                    <i className="fas fa-table mr-2" aria-hidden="true"></i> Resumo Semanal (PNCD)
+                                <button className={`menu-btn br-button block ${abaAtiva === 'consulta-avancada' ? 'active text-primary' : ''}`} onClick={() => navegarPara('consulta-avancada')}>
+                                    <i className="fas fa-sliders-h mr-2" aria-hidden="true"></i> Consulta Avançada
                                 </button>
                             </div>
                         )}
@@ -260,10 +259,10 @@ export default function PainelTecnico({ setTelaAtual }) {
                 </div>
             </aside>
 
-            {/* ➡️ ÁREA DE TRABALHO (100% DA LARGURA NO CELULAR) */}
+            {/* ÁREA DE TRABALHO */}
             <main className="tecnico-conteudo">
 
-                {/* 🏠 TELA INICIAL */}
+                {/* TELA INICIAL */}
                 {abaAtiva === 'inicio' && (
                     <div className="br-message is-info mt-2" role="alert">
                         <div className="icon"><i className="fas fa-info-circle fa-lg"></i></div>
@@ -274,38 +273,38 @@ export default function PainelTecnico({ setTelaAtual }) {
                     </div>
                 )}
 
-                {/* 📁 SETOR 1: ADMINISTRATIVO */}
+                {/* SETOR 1: ADMINISTRATIVO */}
                 {abaAtiva === 'ordem-servico' && <div className="br-card"><OrdemServico setAbaAtiva={setAbaAtiva} /></div>}
                 {abaAtiva === 'equipe' && <div className="br-card"><CadastroUsuario setAbaAtiva={setAbaAtiva} /></div>}
                 {abaAtiva === 'gerenciar-equipe' && <GerenciarUsuarios setTelaAtual={setTelaAtual} />}
 
-                {/* 📁 SETOR 2: SINANTROPIA */}
+                {/* SETOR 2: SINANTROPIA */}
                 {abaAtiva === 'sinantropia-ovos' && <div className="br-card"><AnaliseLarvas setAbaAtiva={setAbaAtiva} /></div>}
                 {abaAtiva === 'sinantropia-busca-ativa' && <div className="br-card"><SinantropiaBuscaAtiva setAbaAtiva={setAbaAtiva} /></div>}
                 {abaAtiva === 'sinantropia-analises' && <div className="br-card"><SinantropiaAnalises setAbaAtiva={setAbaAtiva} /></div>}
 
-                {/* 📁 SETOR 3: EPIZOOTIAS */}
+                {/* SETOR 3: EPIZOOTIAS */}
                 {abaAtiva === 'epizootia-busca' && <div className="br-card"><EpizootiaBusca setAbaAtiva={setAbaAtiva} /></div>}
                 {abaAtiva === 'epizootia-analises' && <div className="br-card"><EpizootiaAnalises setAbaAtiva={setAbaAtiva} /></div>}
                 {abaAtiva === 'monitor-temperatura' && <MonitorTemperatura setAbaAtiva={setAbaAtiva} setTelaAtual={setTelaAtual} />}
 
-                {/* 📁 SETOR 4: SUPERVISORES */}
+                {/* SETOR 4: SUPERVISORES */}
                 {abaAtiva === 'mutirao' && <div className="br-card"><DistribuidorTrabalho setTelaAtual={setTelaAtual} /></div>}
                 {abaAtiva === 'programacao-bloqueios' && <div className="br-card"><ProgramacaoBloqueios setTelaAtual={setTelaAtual} /></div>}
                 {abaAtiva === 'reuniao-semanal' && <div className="br-card"><GeradorReuniaoSemanal /></div>}
                 {abaAtiva === 'inspecoes' && <div className="br-card"><InspecaoTerrenos /></div>}
 
-                {/* 📁 SETOR 5: RESPONSÁVEIS TÉCNICOS */}
+                {/* SETOR 5: RESPONSÁVEIS TÉCNICOS */}
                 {abaAtiva === 'validacao-bloqueios' && <ValidacaoBloqueios setAbaAtiva={setAbaAtiva} />}
                 {abaAtiva === 'validacao-sinantropia' && <ValidacaoSinantropia setAbaAtiva={setAbaAtiva} />}
 
-                {/* 📁 SETOR 6: BORRIFAÇÃO */}
+                {/* SETOR 6: BORRIFAÇÂO */}
                 {abaAtiva === 'bloqueio_quimico' && <div className="br-card"><BloqueioQuimico setAbaAtiva={setAbaAtiva} /></div>}
 
-                {/* 📁 SETOR 7: CONSULTAS E RELATÓRIOS */}
+                {/* SETOR 7: CONSULTAS E RELATÓRIOS */}
                 {abaAtiva === 'dashboards' && <div className="br-card"><IndicadoresRelatorios setAbaAtiva={setAbaAtiva} /></div>}
-                {abaAtiva === 'consultas' && <div className="br-card"><ConsultasExportacoes setTelaAtual={setTelaAtual} /></div>}
-                {abaAtiva === 'resumo-pncd' && <div className="br-card"><TabelaResumoPNCD setAbaAtiva={setAbaAtiva} /></div>}
+                {abaAtiva === 'exportacoes-oficiais' && <div className="br-card"><ExportacoesOficiais /></div>}
+                {abaAtiva === 'consulta-avancada' && <div className="br-card"><ConsultaAvancada /></div>}
 
             </main>
         </div>
