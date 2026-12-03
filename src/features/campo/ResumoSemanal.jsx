@@ -104,6 +104,12 @@ export default function ResumoSemanal({ setTelaAtual }) {
         return Array.from(grupos.values());
     };
 
+    const parseNumeroOpcional = (valor) => {
+        if (valor === null || valor === undefined || valor === '') return null;
+        const num = Number(valor);
+        return Number.isFinite(num) ? num : null;
+    };
+
     const handleSalvarEAtualizarDiario = async () => {
         const matricula = localStorage.getItem('userMatricula');
 
@@ -129,6 +135,10 @@ export default function ResumoSemanal({ setTelaAtual }) {
 
                     const imoveisNormalizados = (ficha.imoveis || []).map(imv => ({
                         ...imv,
+                        latitude: parseNumeroOpcional(imv.latitude),
+                        longitude: parseNumeroOpcional(imv.longitude),
+                        precisaoGps: parseNumeroOpcional(imv.precisaoGps),
+                        dataHoraGps: imv.dataHoraGps || null,
                         depositosTratados: Number(imv.depositosTratados || 0),
                         observacoes: imv.observacoes || imv.observacao || '',
                         focoEncontrado: false

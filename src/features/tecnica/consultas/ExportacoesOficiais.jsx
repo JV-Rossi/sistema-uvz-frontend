@@ -46,7 +46,7 @@ export default function ExportacoesOficiais() {
   const [bairroBusca, setBairroBusca] = useState('');
   const [incluirHistoricoExcel, setIncluirHistoricoExcel] = useState(false);
 
-  // Filtro específico — LIRAa
+  // Filtro específico — LIRAa (PNCD)
   const [cicloLira, setCicloLira] = useState('');
 
   // Estado de dados e UI
@@ -146,7 +146,7 @@ export default function ExportacoesOficiais() {
       window.URL.revokeObjectURL(url);
     } catch (err) {
       console.error(`Erro ao exportar (${chaveLoading}):`, err);
-      alert('Não foi possível gerar a planilha Excel no servidor. Verifique a conexão e tente novamente.');
+      alert('Não foi possível gerar a planilha oficial do PNCD no servidor. Verifique a conexão e tente novamente.');
     } finally {
       setBaixando('');
     }
@@ -228,7 +228,7 @@ export default function ExportacoesOficiais() {
     const url = window.URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `${documentoAtivo}_${isGeralCuiaba ? 'CUIABA' : regional}_${ano}.csv`);
+    link.setAttribute('download', `${documentoAtivo}_PNCD_${isGeralCuiaba ? 'CUIABA' : regional}_${ano}.csv`);
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -311,10 +311,10 @@ export default function ExportacoesOficiais() {
         <div>
           <h1>
             <i className="fas fa-file-export" aria-hidden="true"></i>
-            Exportações Oficiais (PNCD &amp; SESP)
+            Exportações Oficiais — PNCD
           </h1>
           <p>
-            Emissão das planilhas oficiais nos moldes Regional e Geral Cuiabá (Município), cruzando produção de campo e laudos do laboratório.
+            Emissão das planilhas oficiais do PNCD nos moldes Regional e Geral Cuiabá (Município), cruzando produção de campo e laudos do laboratório.
           </p>
         </div>
       </header>
@@ -347,7 +347,6 @@ export default function ExportacoesOficiais() {
             <div className="export-doc-icone"><i className="fas fa-industry"></i></div>
             <div className="export-doc-badges">
               <span className="badge-destino pncd">PNCD</span>
-              <span className="badge-destino sesp">SESP</span>
             </div>
           </div>
           <h3 className="export-doc-titulo">Pontos Estratégicos (P.E.)</h3>
@@ -364,7 +363,7 @@ export default function ExportacoesOficiais() {
           <div className="export-doc-topo">
             <div className="export-doc-icone"><i className="fas fa-vial"></i></div>
             <div className="export-doc-badges">
-              <span className="badge-destino sesp">SESP</span>
+              <span className="badge-destino pncd">PNCD</span>
             </div>
           </div>
           <h3 className="export-doc-titulo">Levantamento LIRAa</h3>
@@ -540,8 +539,8 @@ export default function ExportacoesOficiais() {
             <span style={{ fontSize: '12.5px', color: '#64748b' }}>
               <i className="fas fa-info-circle mr-1"></i>
               {documentoAtivo === 'PE'
-                ? `Saída oficial em .xlsx (${isGeralCuiaba ? '5 abas municipais' : 'ciclos + mensal + semanas do distrito'}).`
-                : `Saída oficial em .xlsx (${isGeralCuiaba ? '9 abas: NSLO + 4 distritos + 4 estratos positivos' : '3 abas: distrito + NSLO + estratos positivos'}).`}
+                ? `Saída oficial PNCD em .xlsx (${isGeralCuiaba ? '5 abas municipais' : 'ciclos + mensal + semanas do distrito'}).`
+                : `Saída oficial PNCD em .xlsx (${isGeralCuiaba ? '9 abas: NSLO + 4 distritos + 4 estratos positivos' : '3 abas: distrito + NSLO + estratos positivos'}).`}
             </span>
           )}
 
@@ -565,69 +564,50 @@ export default function ExportacoesOficiais() {
                     'ROTINA_PNCD',
                     '/relatorios/resumo-semanal/exportar-excel',
                     { regional, ano, tipoBoletim },
-                    `Resumo_Semanal_${isGeralCuiaba ? 'CUIABA' : regional.toUpperCase()}_${ano}.xlsx`
+                    `Resumo_Semanal_PNCD_${isGeralCuiaba ? 'CUIABA' : regional.toUpperCase()}_${ano}.xlsx`
                   )
                 }
               >
                 <i className={`fas ${baixando === 'ROTINA_PNCD' ? 'fa-spinner fa-spin' : 'fa-file-excel'}`}></i>
-                Exportar PNCD ({rotuloEscopo})
+                Exportar Oficial — PNCD ({rotuloEscopo})
               </button>
             )}
 
             {documentoAtivo === 'PE' && (
-              <>
-                <button
-                  type="button"
-                  className="btn-export-primary"
-                  disabled={baixando !== ''}
-                  onClick={() =>
-                    baixarArquivoServidor(
-                      'PE_PNCD',
-                      '/relatorios/resumo-pe/exportar-excel',
-                      { regional, ano },
-                      `Resumo_PE_${isGeralCuiaba ? 'CUIABA' : regional.toUpperCase()}_${ano}.xlsx`
-                    )
-                  }
-                >
-                  <i className={`fas ${baixando === 'PE_PNCD' ? 'fa-spinner fa-spin' : 'fa-file-excel'}`}></i>
-                  Exportar P.E. ({rotuloEscopo})
-                </button>
-
-                <button
-                  type="button"
-                  className="btn-export-sesp"
-                  disabled={baixando !== ''}
-                  onClick={() =>
-                    baixarArquivoServidor(
-                      'PE_SESP',
-                      '/relatorios/resumo-pe/exportar-sesp',
-                      { regional, ano },
-                      `Resumo_PE_SESP_${isGeralCuiaba ? 'CUIABA' : regional.toUpperCase()}_${ano}.xlsx`
-                    )
-                  }
-                >
-                  <i className={`fas ${baixando === 'PE_SESP' ? 'fa-spinner fa-spin' : 'fa-file-download'}`}></i>
-                  Exportar P.E. — SESP
-                </button>
-              </>
+              <button
+                type="button"
+                className="btn-export-primary"
+                disabled={baixando !== ''}
+                onClick={() =>
+                  baixarArquivoServidor(
+                    'PE_PNCD',
+                    '/relatorios/resumo-pe/exportar-excel',
+                    { regional, ano },
+                    `Resumo_PE_PNCD_${isGeralCuiaba ? 'CUIABA' : regional.toUpperCase()}_${ano}.xlsx`
+                  )
+                }
+              >
+                <i className={`fas ${baixando === 'PE_PNCD' ? 'fa-spinner fa-spin' : 'fa-file-excel'}`}></i>
+                Exportar P.E. — PNCD ({rotuloEscopo})
+              </button>
             )}
 
             {documentoAtivo === 'LIRAA' && (
               <button
                 type="button"
-                className="btn-export-sesp"
+                className="btn-export-primary"
                 disabled={baixando !== ''}
                 onClick={() =>
                   baixarArquivoServidor(
-                    'LIRAA_SESP',
-                    '/relatorios/liraa/exportar-sesp',
+                    'LIRAA_PNCD',
+                    '/relatorios/liraa/exportar-excel',
                     { regional, ano, ciclo: cicloLira || undefined },
-                    `LIRAa_${isGeralCuiaba ? 'CUIABA_GERAL' : regional.toUpperCase()}_${ano}.xlsx`
+                    `LIRAa_PNCD_${isGeralCuiaba ? 'CUIABA_GERAL' : regional.toUpperCase()}_${ano}.xlsx`
                   )
                 }
               >
-                <i className={`fas ${baixando === 'LIRAA_SESP' ? 'fa-spinner fa-spin' : 'fa-file-excel'}`}></i>
-                Exportar LIRAa ({rotuloEscopo})
+                <i className={`fas ${baixando === 'LIRAA_PNCD' ? 'fa-spinner fa-spin' : 'fa-file-excel'}`}></i>
+                Exportar LIRAa — PNCD ({rotuloEscopo})
               </button>
             )}
           </div>

@@ -6,6 +6,9 @@ import api from '../../core/api';
 import './FormularioBoletimBase.css';
 import Select from 'react-select';
 
+// Altere para true se desejar bloquear totalmente o salvamento de imóveis sem GPS
+const EXIGIR_GPS_OBRIGATORIO = false;
+
 // Calcula a Semana Epidemiológica atual (formato "01" a "53")
 function obterSemanaEpidemiologicaAtual() {
     const hoje = new Date();
@@ -34,6 +37,12 @@ function obterAnoDataBr(dataBr) {
     return new Date().getFullYear();
 }
 
+function formatarTimestampLocal(data = new Date()) {
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${data.getFullYear()}-${pad(data.getMonth() + 1)}-${pad(data.getDate())} ` +
+        `${pad(data.getHours())}:${pad(data.getMinutes())}:${pad(data.getSeconds())}`;
+}
+
 export default function FormularioBoletimBase({
     titulo,
     subtitulo,
@@ -52,6 +61,8 @@ export default function FormularioBoletimBase({
     const [listaImoveis, setListaImoveis] = useState([]);
     const [modalRevisaoAberto, setModalRevisaoAberto] = useState(false);
     const [headerMinimizado, setHeaderMinimizado] = useState(false);
+    const [capturandoGps, setCapturandoGps] = useState(false);
+    const [erroGps, setErroGps] = useState('');
     const [maiorNumeroHistorico, setMaiorNumeroHistorico] = useState(() => {
         return parseInt(localStorage.getItem(chaveCacheAmostra) || '0', 10) || 0;
     });
@@ -74,6 +85,10 @@ export default function FormularioBoletimBase({
         endereco: '',
         numero: '',
         complemento: '',
+        latitude: null,
+        longitude: null,
+        precisaoGps: null,
+        dataHoraGps: null,
         tipo: tipoBoletim === 'PE' ? 'PE' : 'CASA',
         pendencia: 'NAO',
         a2: 0, b: 0, c: 0, d1: 0, d2: 0, e: 0,
@@ -158,6 +173,55 @@ export default function FormularioBoletimBase({
     }, [maiorNumeroHistorico, listaImoveis, imovelAtual.coletas]);
 
     // ==========================================
+    // CAPTURA DE GPS (OFFLINE POR SATÉLITE)
+    // ==========================================
+    const handleCapturarGps = () => {
+        if (!navigator.geolocation) {
+            setErroGps('Este dispositivo ou navegador não suporta captura de GPS.');
+            return;
+        }
+
+        setCapturandoGps(true);
+        setErroGps('');
+
+        navigator.geolocation.getCurrentPosition(
+            (posicao) => {
+                const lat = Number(posicao.coords.latitude.toFixed(6));
+                const lng = Number(posicao.coords.longitude.toFixed(6));
+                const precisao = posicao.coords.accuracy
+                    ? Math.round(posicao.coords.accuracy * 10) / 10
+                    : null;
+
+                setImovelAtual(prev => ({
+                    ...prev,
+                    latitude: lat,
+                    longitude: lng,
+                    precisaoGps: precisao,
+                    dataHoraGps: formatarTimestampLocal(new Date())
+                }));
+                setCapturandoGps(false);
+            },
+            (erro) => {
+                let msg = 'Não foi possível obter a localização.';
+                if (erro.code === 1) {
+                    msg = 'Permissão de localização negada. Ative o GPS e permita o acesso no navegador/app.';
+                } else if (erro.code === 2) {
+                    msg = 'Sinal de GPS indisponível. Tente em área aberta próximo à calçada do imóvel.';
+                } else if (erro.code === 3) {
+                    msg = 'Tempo esgotado buscando satélites. Verifique se o GPS está ligado e tente novamente.';
+                }
+                setErroGps(msg);
+                setCapturandoGps(false);
+            },
+            {
+                enableHighAccuracy: true,
+                timeout: 15000,
+                maximumAge: 0
+            }
+        );
+    };
+
+    // ==========================================
     // INTERAÇÕES E MANIPULAÇÕES DE FLUXO
     // ==========================================
     const alterarContador = (campo, operacao) => {
@@ -227,6 +291,18 @@ export default function FormularioBoletimBase({
             return;
         }
 
+        const semGps = imovelAtual.latitude === null || imovelAtual.longitude === null;
+        if (semGps) {
+            if (EXIGIR_GPS_OBRIGATORIO) {
+                alert('Capture a localização GPS do imóvel antes de salvá-lo na ficha.');
+                return;
+            }
+            const prosseguirSemGps = window.confirm(
+                'A localização GPS ainda não foi capturada para este imóvel.\nDeseja salvar mesmo sem as coordenadas?'
+            );
+            if (!prosseguirSemGps) return;
+        }
+
         if (listaImoveis.length === 0) {
             setHeaderMinimizado(true);
         }
@@ -249,12 +325,17 @@ export default function FormularioBoletimBase({
         };
 
         setListaImoveis([...listaImoveis, imovelParaSalvar]);
+        setErroGps('');
 
-        // Reset mantendo dados repetitivos da rua (quarteirão, endereço, tipo)
+        // Reset mantendo dados repetitivos da rua (quarteirão, endereço, tipo) e ZERANDO o GPS para o próximo imóvel
         setImovelAtual(prev => ({
             ...prev,
             numero: '',
             complemento: '',
+            latitude: null,
+            longitude: null,
+            precisaoGps: null,
+            dataHoraGps: null,
             pendencia: 'NAO',
             a2: 0, b: 0, c: 0, d1: 0, d2: 0, e: 0,
             teveDepositoEliminado: false,
@@ -412,6 +493,8 @@ export default function FormularioBoletimBase({
             coletas: prev.coletas.filter((_, idx) => idx !== indexParaRemover)
         }));
     };
+
+    const gpsCapturado = imovelAtual.latitude !== null && imovelAtual.longitude !== null;
 
     return (
         <div className="br-container-lg p-3 fundo-claro-gov">
@@ -656,6 +739,58 @@ export default function FormularioBoletimBase({
                             <input type="text" placeholder="Ex: Fundos" value={imovelAtual.complemento} onChange={e => setImovelAtual({ ...imovelAtual, complemento: e.target.value })} />
                         </div>
                     </div>
+                </div>
+
+                {/* ================= CONFIRMAÇÃO DE PRESENÇA VIA GPS ================= */}
+                <div
+                    className="p-3 border rounded mb-4"
+                    style={{
+                        borderLeft: `4px solid ${gpsCapturado ? '#168821' : '#1351b4'}`,
+                        backgroundColor: gpsCapturado ? '#f0fdf4' : '#f8fafc'
+                    }}
+                >
+                    <div className="d-flex justify-content-between align-items-center flex-wrap" style={{ gap: '10px' }}>
+                        <div>
+                            <div
+                                className="text-weight-bold text-down-01"
+                                style={{ color: gpsCapturado ? '#166534' : '#1351b4' }}
+                            >
+                                <i className="fas fa-satellite-dish mr-1"></i>
+                                Confirmação de Localização (GPS)
+                            </div>
+                            {gpsCapturado ? (
+                                <div className="text-down-02 text-secondary-08 mt-1">
+                                    <strong>Lat:</strong> {imovelAtual.latitude.toFixed(6)} &bull;{' '}
+                                    <strong>Lng:</strong> {imovelAtual.longitude.toFixed(6)}
+                                    {imovelAtual.precisaoGps !== null && (
+                                        <> &bull; <strong>Precisão:</strong> &plusmn;{imovelAtual.precisaoGps}m</>
+                                    )}
+                                </div>
+                            ) : (
+                                <div className="text-down-02 text-secondary-07 mt-1">
+                                    Toque no botão ao lado em frente ao imóvel para registrar as coordenadas.
+                                </div>
+                            )}
+                        </div>
+
+                        <button
+                            type="button"
+                            className={`br-button small ${gpsCapturado ? 'secondary' : 'primary'}`}
+                            onClick={handleCapturarGps}
+                            disabled={capturandoGps}
+                        >
+                            <i className={`fas ${capturandoGps ? 'fa-spinner fa-spin' : 'fa-map-marker-alt'} mr-1`}></i>
+                            {capturandoGps
+                                ? 'Obtendo GPS...'
+                                : (gpsCapturado ? 'Atualizar GPS' : 'Capturar GPS')}
+                        </button>
+                    </div>
+
+                    {erroGps && (
+                        <div className="text-down-02 text-danger text-weight-medium mt-2">
+                            <i className="fas fa-exclamation-triangle mr-1"></i> {erroGps}
+                        </div>
+                    )}
                 </div>
 
                 <div className="row mb-4">
@@ -934,6 +1069,7 @@ export default function FormularioBoletimBase({
                         {(() => {
                             const ultimoIndex = listaImoveis.length - 1;
                             const ultimo = listaImoveis[ultimoIndex];
+                            const temGps = ultimo.latitude !== null && ultimo.longitude !== null;
                             return (
                                 <div className="d-flex justify-content-between align-items-start">
                                     <div className="text-secondary-08">
@@ -947,6 +1083,10 @@ export default function FormularioBoletimBase({
                                                 Visita: {traduzirVisita(ultimo.pendencia)}
                                             </span>
                                             <span><i className="fas fa-search mr-1 text-warning"></i> Inspecionados: {ultimo.a2 + ultimo.b + ultimo.c + ultimo.d1 + ultimo.d2 + ultimo.e}</span>
+                                            <span style={{ color: temGps ? '#168821' : '#b45309', fontWeight: 600 }}>
+                                                <i className="fas fa-map-marker-alt mr-1"></i>
+                                                {temGps ? `GPS (${ultimo.latitude.toFixed(4)}, ${ultimo.longitude.toFixed(4)})` : 'Sem GPS'}
+                                            </span>
                                             {ultimo.coletas && ultimo.coletas.length > 0 && (
                                                 <span><i className="fas fa-vial mr-1 text-primary-default"></i> Tubos: {ultimo.coletas.map(c => c.numeroTubo).join(', ')}</span>
                                             )}
@@ -992,54 +1132,67 @@ export default function FormularioBoletimBase({
                             </p>
 
                             <div className="br-list lista-modal-scroll">
-                                {listaImoveis.map((imv, idx) => (
-                                    <div key={idx} className="br-item py-2 border-bottom">
-                                        <div className="row align-items-center w-100 m-0">
-                                            <div className="col-auto pl-0">
-                                                <span className="br-tag bg-secondary-03 text-weight-bold text-secondary-08">{idx + 1}</span>
-                                            </div>
-                                            <div className="col pl-0 pr-1">
-                                                <div className="text-weight-semi-bold text-primary-default text-down-01">
-                                                    Qrt {imv.quarteirao} &bull; {imv.endereco}, Nº {imv.numero}
+                                {listaImoveis.map((imv, idx) => {
+                                    const temGps = imv.latitude !== null && imv.longitude !== null;
+                                    return (
+                                        <div key={idx} className="br-item py-2 border-bottom">
+                                            <div className="row align-items-center w-100 m-0">
+                                                <div className="col-auto pl-0">
+                                                    <span className="br-tag bg-secondary-03 text-weight-bold text-secondary-08">{idx + 1}</span>
                                                 </div>
-                                                <div className="text-down-02 mt-1 d-flex flex-wrap container-tags-revisao">
-                                                    <span className="br-tag small tag-revisao-clara">{imv.tipo}</span>
-                                                    <span className="br-tag small tag-revisao-clara">
-                                                        Visita: {traduzirVisita(imv.pendencia)}
-                                                    </span>
-                                                    <span className="br-tag small tag-revisao-clara">
-                                                        Insp: {imv.a2 + imv.b + imv.c + imv.d1 + imv.d2 + imv.e}
-                                                    </span>
-                                                    {imv.larvicidaGrama > 0 && (
+                                                <div className="col pl-0 pr-1">
+                                                    <div className="text-weight-semi-bold text-primary-default text-down-01">
+                                                        Qrt {imv.quarteirao} &bull; {imv.endereco}, Nº {imv.numero}
+                                                    </div>
+                                                    <div className="text-down-02 mt-1 d-flex flex-wrap container-tags-revisao">
+                                                        <span className="br-tag small tag-revisao-clara">{imv.tipo}</span>
                                                         <span className="br-tag small tag-revisao-clara">
-                                                            Trat: {imv.depositosTratados} dep. ({imv.larvicidaGrama}g)
+                                                            Visita: {traduzirVisita(imv.pendencia)}
                                                         </span>
+                                                        <span className="br-tag small tag-revisao-clara">
+                                                            Insp: {imv.a2 + imv.b + imv.c + imv.d1 + imv.d2 + imv.e}
+                                                        </span>
+                                                        <span
+                                                            className="br-tag small"
+                                                            style={{
+                                                                backgroundColor: temGps ? '#dcfce7' : '#fef3c7',
+                                                                color: temGps ? '#166534' : '#92400e',
+                                                                fontWeight: 'bold'
+                                                            }}
+                                                        >
+                                                            {temGps ? 'GPS OK' : 'Sem GPS'}
+                                                        </span>
+                                                        {imv.larvicidaGrama > 0 && (
+                                                            <span className="br-tag small tag-revisao-clara">
+                                                                Trat: {imv.depositosTratados} dep. ({imv.larvicidaGrama}g)
+                                                            </span>
+                                                        )}
+                                                    </div>
+
+                                                    {imv.coletas && imv.coletas.length > 0 && (
+                                                        <div className="mt-1 d-flex flex-wrap" style={{ gap: '4px', paddingLeft: '2px' }}>
+                                                            {imv.coletas.map((c, tIdx) => (
+                                                                <span key={tIdx} className="br-tag small bg-primary-lighten text-white text-weight-bold" style={{ fontSize: '10px', backgroundColor: '#1351b4' }}>
+                                                                    Tubo: {c.numeroTubo} ({c.deposito})
+                                                                </span>
+                                                            ))}
+                                                        </div>
                                                     )}
                                                 </div>
-
-                                                {imv.coletas && imv.coletas.length > 0 && (
-                                                    <div className="mt-1 d-flex flex-wrap" style={{ gap: '4px', paddingLeft: '2px' }}>
-                                                        {imv.coletas.map((c, tIdx) => (
-                                                            <span key={tIdx} className="br-tag small bg-primary-lighten text-white text-weight-bold" style={{ fontSize: '10px', backgroundColor: '#1351b4' }}>
-                                                                Tubo: {c.numeroTubo} ({c.deposito})
-                                                            </span>
-                                                        ))}
-                                                    </div>
-                                                )}
-                                            </div>
-                                            <div className="col-auto px-0">
-                                                <button
-                                                    className="br-button circle small"
-                                                    type="button"
-                                                    title="Excluir imóvel"
-                                                    onClick={() => handleRemoverImovel(idx)}
-                                                >
-                                                    <i className="fas fa-trash-alt text-danger"></i>
-                                                </button>
+                                                <div className="col-auto px-0">
+                                                    <button
+                                                        className="br-button circle small"
+                                                        type="button"
+                                                        title="Excluir imóvel"
+                                                        onClick={() => handleRemoverImovel(idx)}
+                                                    >
+                                                        <i className="fas fa-trash-alt text-danger"></i>
+                                                    </button>
+                                                </div>
                                             </div>
                                         </div>
-                                    </div>
-                                ))}
+                                    );
+                                })}
                             </div>
                         </div>
 
