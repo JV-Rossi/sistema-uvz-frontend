@@ -42,6 +42,7 @@ export default function FormularioBoletimBase({
     setTelaAtual,
     opcoesCategoriasCustomizadas
 }) {
+    const isLira = tipoBoletim === 'LIRA';
     const nomeLogado = localStorage.getItem('userName') || '';
     const matriculaLogada = (localStorage.getItem('userMatricula') || 'DESCONHECIDO').trim();
     const titularPadronizado = nomeLogado.toUpperCase();
@@ -59,7 +60,7 @@ export default function FormularioBoletimBase({
         regional: '',
         bairro: '',
         estrato: '',
-        zona: 'URBANA',
+        zona: '',
         codigo: '',
         desmembramento: '',
         ciclo: '1',
@@ -97,7 +98,6 @@ export default function FormularioBoletimBase({
         const carregarSequenciaAmostras = async () => {
             let maxEncontrado = parseInt(localStorage.getItem(chaveCacheAmostra) || '0', 10) || 0;
 
-            // 1. Varre fichas locais do agente neste ano no Dexie (funciona 100% offline)
             try {
                 const fichasLocais = await db.fichas_soltas.toArray();
                 fichasLocais.forEach((ficha) => {
@@ -114,7 +114,6 @@ export default function FormularioBoletimBase({
                 console.error('Erro ao ler sequência local de amostras:', err);
             }
 
-            // 2. Se estiver online, consulta o último número consolidado no PostgreSQL para este ano
             if (navigator.onLine && matriculaLogada !== 'DESCONHECIDO') {
                 try {
                     const res = await api.get(`/amostras/ultimo-numero/${matriculaLogada}`, {
@@ -125,7 +124,7 @@ export default function FormularioBoletimBase({
                         maxEncontrado = ultimoServidor;
                     }
                 } catch {
-                    // Em área sem sinal ou servidor em cold-start, mantém o contador offline sem bloquear o agente
+                    // Mantém o contador offline sem bloquear o agente
                 }
             }
 
@@ -305,11 +304,10 @@ export default function FormularioBoletimBase({
         }).filter(Boolean);
 
         const semanaFormatada = String(cabecalho.semana).replace(/\D/g, '').padStart(2, '0');
-        const estratoFormatado = cabecalho.estrato
+        const estratoFormatado = (isLira && cabecalho.estrato)
             ? String(cabecalho.estrato).replace(/\D/g, '').padStart(2, '0')
-            : '';
+            : null;
 
-        // Atualiza o maior número de amostra utilizado neste ano no cache local do agente
         let maiorNestaFicha = maiorNumeroHistorico;
         listaImoveis.forEach((imv) => {
             (imv.coletas || []).forEach((col) => {
@@ -321,6 +319,7 @@ export default function FormularioBoletimBase({
 
         const payloadOffline = {
             ...cabecalho,
+            zona: String(cabecalho.zona || '').trim(),
             estrato: estratoFormatado,
             semana: semanaFormatada,
             ciclo: String(cabecalho.ciclo).trim(),
@@ -365,7 +364,7 @@ export default function FormularioBoletimBase({
 
     const opcoesBairros = bairrosFiltrados.map(b => ({
         value: b.nome,
-        label: b.estrato ? `${b.nome} (Est. ${b.estrato})` : b.nome,
+        label: (isLira && b.estrato) ? `${b.nome} (Est. ${b.estrato})` : b.nome,
         estrato: b.estrato || ''
     }));
 
@@ -452,7 +451,7 @@ export default function FormularioBoletimBase({
                             </div>
                         </div>
 
-                        <div className="col-12 col-sm-5 mb-3">
+                        <div className={isLira ? 'col-12 col-sm-5 mb-3' : 'col-12 col-sm-6 mb-3'}>
                             <div className="br-input w-100">
                                 <label style={{ display: 'block', marginBottom: '4px' }}>Bairro *</label>
                                 <Select
@@ -462,7 +461,7 @@ export default function FormularioBoletimBase({
                                         setCabecalho({
                                             ...cabecalho,
                                             bairro: selectedOption ? selectedOption.value : '',
-                                            estrato: selectedOption ? selectedOption.estrato : ''
+                                            estrato: (isLira && selectedOption) ? selectedOption.estrato : ''
                                         });
                                     }}
                                     isDisabled={!cabecalho.regional}
@@ -475,28 +474,33 @@ export default function FormularioBoletimBase({
                             </div>
                         </div>
 
-                        <div className="col-6 col-sm-2 mb-3">
-                            <div className="br-input">
-                                <label>Estrato</label>
-                                <input
-                                    type="text"
-                                    placeholder="Ex: 21"
-                                    value={cabecalho.estrato}
-                                    onChange={e => setCabecalho({ ...cabecalho, estrato: e.target.value })}
-                                />
+                        {/* ESTRATO: EXCLUSIVO DO LIRAa */}
+                        {isLira && (
+                            <div className="col-6 col-sm-2 mb-3">
+                                <div className="br-input">
+                                    <label>Estrato</label>
+                                    <input
+                                        type="number"
+                                        min="1"
+                                        max="27"
+                                        placeholder="Ex: 21"
+                                        value={cabecalho.estrato}
+                                        onChange={e => setCabecalho({ ...cabecalho, estrato: e.target.value })}
+                                    />
+                                </div>
                             </div>
-                        </div>
+                        )}
 
-                        <div className="col-6 col-sm-2 mb-3">
-                            <div className="br-select w-100">
-                                <label>Zona</label>
-                                <select
+                        <div className={isLira ? 'col-6 col-sm-2 mb-3' : 'col-12 col-sm-3 mb-3'}>
+                            <div className="br-input">
+                                <label>Zona (Nº)</label>
+                                <input
+                                    type="number"
+                                    min="0"
+                                    placeholder="Ex: 200"
                                     value={cabecalho.zona}
                                     onChange={e => setCabecalho({ ...cabecalho, zona: e.target.value })}
-                                >
-                                    <option value="URBANA">Urbana</option>
-                                    <option value="RURAL">Rural</option>
-                                </select>
+                                />
                             </div>
                         </div>
                     </div>
@@ -607,7 +611,10 @@ export default function FormularioBoletimBase({
                 >
                     <span className="text-weight-semi-bold cabecalho-minimizado-texto">
                         <i className="fas fa-map-pin mr-2 cabecalho-minimizado-destaque"></i>
-                        {cabecalho.bairro || 'Sem Bairro'} {cabecalho.estrato ? `(Est. ${cabecalho.estrato})` : ''} | Ciclo {cabecalho.ciclo} &bull; SE {cabecalho.semana} | ACEs: {qtdAgentesValidos}
+                        {cabecalho.bairro || 'Sem Bairro'}
+                        {cabecalho.zona ? ` • Zona ${cabecalho.zona}` : ''}
+                        {isLira && cabecalho.estrato ? ` (Est. ${cabecalho.estrato})` : ''}
+                        {' '}| Ciclo {cabecalho.ciclo} &bull; SE {cabecalho.semana} | ACEs: {qtdAgentesValidos}
                     </span>
                     <span className="text-weight-bold cabecalho-minimizado-acao">
                         Alterar <i className="fas fa-edit ml-1"></i>

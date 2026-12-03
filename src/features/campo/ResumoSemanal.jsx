@@ -79,16 +79,18 @@ export default function ResumoSemanal({ setTelaAtual }) {
                 : `LEGADO_${visita.codigo || '0'}_${visita.dataVisita || ''}_${visita.titularMatricula || ''}`;
 
             if (!grupos.has(chaveLote)) {
+                const tipoBoletim = (visita.tipoBoletim || 'ROTINA').toUpperCase();
                 grupos.set(chaveLote, {
                     loteToken: chaveLote,
                     codigo: visita.codigo || 'S/N',
                     desmembramento: visita.desmembramento || '',
                     bairro: visita.bairro || 'Não informado',
+                    estrato: tipoBoletim === 'LIRA' ? (visita.estrato || null) : null,
                     regional: visita.regional || '',
                     zona: visita.zona || '',
                     ciclo: visita.ciclo || '1',
                     semana: visita.semana || '01',
-                    tipo_boletim: visita.tipoBoletim || 'ROTINA',
+                    tipo_boletim: tipoBoletim,
                     titular_matricula: visita.titularMatricula || '',
                     data_registro: visita.dataVisita ? `${visita.dataVisita}T08:00:00` : new Date().toISOString(),
                     sincronizado: true,
@@ -121,6 +123,10 @@ export default function ResumoSemanal({ setTelaAtual }) {
 
             if (fichasParaSubir.length > 0) {
                 for (const ficha of fichasParaSubir) {
+                    const tipoBoletimAtual = String(
+                        ficha.tipo_boletim || ficha.tipoBoletim || 'ROTINA'
+                    ).trim().toUpperCase();
+
                     const imoveisNormalizados = (ficha.imoveis || []).map(imv => ({
                         ...imv,
                         depositosTratados: Number(imv.depositosTratados || 0),
@@ -130,16 +136,16 @@ export default function ResumoSemanal({ setTelaAtual }) {
 
                     const payloadValido = {
                         bairro: ficha.bairro || 'Não informado',
-                        estrato: ficha.estrato || '',
+                        estrato: tipoBoletimAtual === 'LIRA' ? (ficha.estrato || null) : null,
                         codigo: ficha.codigo || '0',
                         desmembramento: ficha.desmembramento || '',
-                        zona: ficha.zona || 'URBANA',
+                        zona: ficha.zona ? String(ficha.zona).trim() : '',
                         regional: ficha.regional || ficha.distrito || 'Não informada',
                         ciclo: ficha.ciclo || '1',
                         semana: ficha.semana || '01',
                         data: ficha.data || new Date().toLocaleDateString('pt-BR'),
                         titular_matricula: matricula,
-                        tipo_boletim: ficha.tipo_boletim || ficha.tipoBoletim || 'ROTINA',
+                        tipo_boletim: tipoBoletimAtual,
                         equipe_parceiros: ficha.equipe_parceiros || ficha.equipeParceiros || [],
                         imoveis: imoveisNormalizados
                     };
@@ -433,7 +439,7 @@ export default function ResumoSemanal({ setTelaAtual }) {
                                                         {ficha.numeroSequencial}ª Ficha - SE {ficha.semana} ({ficha.bairro || 'Sem bairro'})
                                                     </div>
                                                     <span className="text-down-01 text-secondary-06">
-                                                        Área: #{ficha.codigo || 'S/N'} • {ficha.sincronizado ? 'Nuvem' : 'Offline'}
+                                                        {ficha.tipo_boletim || 'ROTINA'} • Área: #{ficha.codigo || 'S/N'} • {ficha.sincronizado ? 'Nuvem' : 'Offline'}
                                                     </span>
                                                 </div>
                                                 <div className="col-auto text-down-01 text-weight-bold text-primary-default">
