@@ -1,78 +1,68 @@
 import React, { useState, useEffect } from 'react';
-
-// 🟢 IMPORTS COM CAMINHOS ATUALIZADOS
+import api from '../../../core/api';
 import './AnaliseLarvas.css';
 import { listaAgentes as listaAgentesOficiais } from '../../../shared/utils/dadosAgentes.js';
 
-// 🌐 Configuração adaptativa da URL da API (Local vs Produção no Render)
-const API_BASE_URL = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
-    ? 'http://localhost:8080'
-    : 'https://sistema-uvz-backend.onrender.com';
+const ESTADO_INICIAL_LAUDO = {
+    aegyptiLarvas: 0,
+    aegyptiPupas: 0,
+    albopictusLarvas: 0,
+    albopictusPupas: 0,
+    sabethesLarvas: 0,
+    sabethesPupas: 0,
+    outrosEspecificar: '',
+    resultadoFinal: 'NEGATIVO',
+    laboratorista: ''
+};
 
-export default function AnaliseLarvas({ setAbaAtiva }) {
+export default function AnaliseLarvas() {
     const [amostrasAguardando, setAmostrasAguardando] = useState([]);
     const [carregando, setCarregando] = useState(true);
     const [amostraSelecionada, setAmostraSelecionada] = useState(null);
-
-    // Estado do formulário de laudo técnico
-    const [laudo, setLaudo] = useState({
-        aegyptiLarvas: 0,
-        aegyptiPupas: 0,
-        albopictusLarvas: 0,
-        albopictusPupas: 0,
-        outrosEspecificar: '',
-        resultadoFinal: 'POSITIVO',
-        laboratorista: ''
-    });
+    const [laudo, setLaudo] = useState(ESTADO_INICIAL_LAUDO);
 
     useEffect(() => {
         carregarAmostrasPendentes();
     }, []);
 
-    // 🎯 FUNÇÃO AUXILIAR: Converte a matrícula para o Nome Real
     const obterNomeAgente = (matriculaOuTexto) => {
         if (!matriculaOuTexto || matriculaOuTexto === 'Não informado') {
             return 'Não informado';
         }
-
         const encontrado = listaAgentesOficiais.find(
             a => a.matricula == matriculaOuTexto || a.value == matriculaOuTexto
         );
-
         return encontrado?.nome || encontrado?.label || matriculaOuTexto;
     };
 
-    // 📥 Busca os tubos pendentes do backend e aplana a estrutura relacional do Java
     const carregarAmostrasPendentes = async () => {
         try {
             setCarregando(true);
-            const response = await fetch(`${API_BASE_URL}/api/amostras/pendentes`);
-            if (!response.ok) throw new Error('Falha ao obter dados do servidor da UVZ.');
-
-            const dadosDoBanco = await response.json();
+            const response = await api.get('/amostras/pendentes');
+            const dadosDoBanco = Array.isArray(response.data) ? response.data : [];
 
             const amostrasFormatadas = dadosDoBanco.map(tubo => {
-                const numImovel = tubo.visita?.numero || "S/N";
-                const compImovel = tubo.visita?.complemento ? ` (${tubo.visita.complemento})` : "";
+                const numImovel = tubo.visita?.numero || 'S/N';
+                const compImovel = tubo.visita?.complemento ? ` (${tubo.visita.complemento})` : '';
 
                 return {
                     id: tubo.id,
-                    agente: tubo.visita?.titularMatricula || "Não informado",
-                    distrito: tubo.visita?.regional || "Não informado",
-                    bairro: tubo.visita?.bairro || "Não informado",
-                    rua: tubo.visita?.endereco || "Não informado",
+                    agente: tubo.visita?.titularMatricula || 'Não informado',
+                    distrito: tubo.visita?.regional || 'Não informado',
+                    bairro: tubo.visita?.bairro || 'Não informado',
+                    rua: tubo.visita?.endereco || 'Não informado',
                     imovel: `${numImovel}${compImovel}`,
-                    tipoTrabalho: tubo.visita?.tipoBoletim || "Rotina (ACE)",
+                    tipoTrabalho: tubo.visita?.tipoBoletim || 'Rotina (ACE)',
                     tipoDeposito: tubo.deposito,
                     dataColeta: tubo.visita?.dataVisita
-                        ? new Date(tubo.visita.dataVisita).toLocaleDateString('pt-BR')
-                        : "---"
+                        ? new Date(`${tubo.visita.dataVisita}T00:00:00`).toLocaleDateString('pt-BR')
+                        : '---'
                 };
             });
 
             setAmostrasAguardando(amostrasFormatadas);
         } catch (error) {
-            console.error("Erro na comunicação com a API:", error);
+            console.error('Erro na comunicação com a API:', error);
             setAmostrasAguardando([]);
         } finally {
             setCarregando(false);
@@ -80,67 +70,53 @@ export default function AnaliseLarvas({ setAbaAtiva }) {
     };
 
     const handleInputChange = (field, val, isNumeric = true) => {
-        const value = isNumeric ? (parseInt(val) || 0) : val;
+        const value = isNumeric ? Math.max(0, parseInt(val, 10) || 0) : val;
 
         setLaudo(prev => {
             const novo = { ...prev, [field]: value };
             if (isNumeric) {
-                const totalVetores = novo.aegyptiLarvas + novo.aegyptiPupas + novo.albopictusLarvas + novo.albopictusPupas;
+                const totalVetores =
+                    novo.aegyptiLarvas + novo.aegyptiPupas +
+                    novo.albopictusLarvas + novo.albopictusPupas +
+                    novo.sabethesLarvas + novo.sabethesPupas;
                 novo.resultadoFinal = totalVetores > 0 ? 'POSITIVO' : 'NEGATIVO';
             }
             return novo;
         });
     };
 
-    // 💾 Persiste o laudo técnico preenchido no banco de dados via Spring Boot
     const salvarAnalise = async (e) => {
         e.preventDefault();
 
         try {
-            const response = await fetch(`${API_BASE_URL}/api/amostras/${amostraSelecionada.id}/laudo`, {
-                method: 'PUT',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify(laudo),
-            });
+            const response = await api.put(`/amostras/${amostraSelecionada.id}/laudo`, laudo);
 
-            if (response.ok) {
+            if (response.status === 200 || response.status === 204) {
                 alert(`Laudo da Amostra ${amostraSelecionada.id} salvo com sucesso no sistema central da UVZ!`);
-
                 setAmostrasAguardando(prev => prev.filter(a => a.id !== amostraSelecionada.id));
                 setAmostraSelecionada(null);
-
-                setLaudo({
-                    aegyptiLarvas: 0,
-                    aegyptiPupas: 0,
-                    albopictusLarvas: 0,
-                    albopictusPupas: 0,
-                    outrosEspecificar: '',
-                    resultadoFinal: 'POSITIVO',
-                    laboratorista: ''
-                });
+                setLaudo(ESTADO_INICIAL_LAUDO);
             } else {
                 alert('Erro ao processar e salvar o laudo no servidor.');
             }
         } catch (error) {
-            console.error("Falha de rede ao enviar laudo:", error);
-            alert('Não foi possível conectar ao servidor do Render. Verifique a API.');
+            console.error('Falha de rede ao enviar laudo:', error);
+            alert('Não foi possível conectar ao servidor. Verifique a API.');
         }
     };
 
     return (
         <div className="container-cadastro-user">
-            {/* 🔬 Cabeçalho da Bancada */}
             <header className="pb-3 mb-4 border-bottom header-bancada">
                 <h1 className="text-weight-semi-bold mb-1 titulo-laboratorio">
                     <i className="fas fa-vials mr-2" aria-hidden="true"></i> Laboratório de Entomologia — Vetores
                 </h1>
-                <p className="mb-0 text-muted">Recebimento, triagem e lançamento de exames microscópicos de amostras de larvas/pupas.</p>
+                <p className="mb-0 text-muted">
+                    Recebimento, triagem e lançamento de exames microscópicos de amostras de larvas/pupas (Rotina, P.E., Bloqueio e LIRAa).
+                </p>
             </header>
 
             {!amostraSelecionada ? (
-                /* 📨 TELA 1: LISTAGEM DE NOTIFICAÇÕES RECEBIDAS DE CAMPO */
                 <div>
                     <div className="br-card p-3 mb-3 card-alerta-notificacao">
                         <p className="mb-0 font-weight-bold">
@@ -169,22 +145,25 @@ export default function AnaliseLarvas({ setAbaAtiva }) {
                                     </tr>
                                 ) : amostrasAguardando.length === 0 ? (
                                     <tr>
-                                        <td colSpan="6" className="txt-center text-muted py-4">Nenhuma amostra pendente de análise no momento.</td>
+                                        <td colSpan="6" className="txt-center text-muted py-4">
+                                            Nenhuma amostra pendente de análise no momento.
+                                        </td>
                                     </tr>
                                 ) : (
                                     amostrasAguardando.map((amostra) => (
                                         <tr key={amostra.id}>
                                             <td className="font-weight-bold id-amostra-destaque">{amostra.id}</td>
-
                                             <td>{obterNomeAgente(amostra.agente)}</td>
-
                                             <td>{amostra.distrito}</td>
                                             <td>{amostra.tipoTrabalho}</td>
                                             <td>{amostra.dataColeta}</td>
                                             <td className="txt-center">
                                                 <button
                                                     className="br-button primary btn-tabela-analisar"
-                                                    onClick={() => setAmostraSelecionada(amostra)}
+                                                    onClick={() => {
+                                                        setLaudo(ESTADO_INICIAL_LAUDO);
+                                                        setAmostraSelecionada(amostra);
+                                                    }}
                                                 >
                                                     <i className="fas fa-microscope mr-1" aria-hidden="true"></i> Analisar Amostra
                                                 </button>
@@ -197,7 +176,6 @@ export default function AnaliseLarvas({ setAbaAtiva }) {
                     </div>
                 </div>
             ) : (
-                /* 🔬 TELA 2: FORMULÁRIO DE LAUDO DA AMOSTRA SELECIONADA */
                 <div className="form-wrapper">
                     <button
                         className="toggle-avancado-btn mb-3 btn-voltar-painel"
@@ -221,10 +199,10 @@ export default function AnaliseLarvas({ setAbaAtiva }) {
                     </div>
 
                     <form onSubmit={salvarAnalise} className="form-cadastro-equipe">
-                        <div className="sessao-titulo mb-3">Discriminação de Espécies</div>
+                        <div className="sessao-titulo mb-3">Discriminação de Espécies (Padrão PNCD / LIRAa)</div>
 
                         <div className="grid-form mb-4">
-                            {/* Bloco Aedes Aegypti */}
+                            {/* Bloco Aedes aegypti */}
                             <div className="form-group p-3 card-especie-grupo">
                                 <h4 className="titulo-especie-aedes">Aedes aegypti</h4>
                                 <label className="mt-2">Qtd. Larvas:</label>
@@ -233,7 +211,7 @@ export default function AnaliseLarvas({ setAbaAtiva }) {
                                 <input type="number" min="0" className="br-input" value={laudo.aegyptiPupas} onChange={(e) => handleInputChange('aegyptiPupas', e.target.value)} />
                             </div>
 
-                            {/* Bloco Aedes Albopictus */}
+                            {/* Bloco Aedes albopictus */}
                             <div className="form-group p-3 card-especie-grupo">
                                 <h4 className="titulo-especie-aedes">Aedes albopictus</h4>
                                 <label className="mt-2">Qtd. Larvas:</label>
@@ -242,23 +220,29 @@ export default function AnaliseLarvas({ setAbaAtiva }) {
                                 <input type="number" min="0" className="br-input" value={laudo.albopictusPupas} onChange={(e) => handleInputChange('albopictusPupas', e.target.value)} />
                             </div>
 
-                            {/* Bloco Outros */}
-                            <div className="form-group p-3 span-2 card-especie-grupo">
+                            {/* Bloco Sabethes (Exigido nas planilhas oficiais LIRAa) */}
+                            <div className="form-group p-3 card-especie-grupo">
+                                <h4 className="titulo-especie-aedes" style={{ color: '#0d9488' }}>Sabethes</h4>
+                                <label className="mt-2">Qtd. Larvas:</label>
+                                <input type="number" min="0" className="br-input" value={laudo.sabethesLarvas} onChange={(e) => handleInputChange('sabethesLarvas', e.target.value)} />
+                                <label className="mt-2">Qtd. Pupas:</label>
+                                <input type="number" min="0" className="br-input" value={laudo.sabethesPupas} onChange={(e) => handleInputChange('sabethesPupas', e.target.value)} />
+                            </div>
+
+                            {/* Bloco Outras Ocorrências */}
+                            <div className="form-group p-3 card-especie-grupo">
                                 <h4 className="titulo-especie-outros">Outras Ocorrências</h4>
-                                <div className="form-group mt-2">
-                                    <label className="text-small d-block mb-1">Especificar achados microscópicos:</label>
-                                    <input
-                                        type="text"
-                                        className="br-input"
-                                        placeholder="Ex: Presença de larvas de Culex"
-                                        value={laudo.outrosEspecificar}
-                                        onChange={(e) => handleInputChange('outrosEspecificar', e.target.value, false)}
-                                    />
-                                </div>
+                                <label className="mt-2">Especificar achados microscópicos:</label>
+                                <input
+                                    type="text"
+                                    className="br-input"
+                                    placeholder="Ex: Presença de larvas de Culex"
+                                    value={laudo.outrosEspecificar}
+                                    onChange={(e) => handleInputChange('outrosEspecificar', e.target.value, false)}
+                                />
                             </div>
                         </div>
 
-                        {/* ENCERRAMENTO E ASSINATURA TÉCNICA */}
                         <div className="sessao-titulo mb-3">Encerramento do Laudo Técnico</div>
                         <div className="grid-form mb-4 generic-grid-2-cols">
                             <div className="form-group">
@@ -280,8 +264,8 @@ export default function AnaliseLarvas({ setAbaAtiva }) {
                                     value={laudo.resultadoFinal}
                                     onChange={(e) => handleInputChange('resultadoFinal', e.target.value, false)}
                                 >
-                                    <option value="POSITIVO">⚠️ LAUDO POSITIVO PARA VETORES</option>
-                                    <option value="NEGATIVO">✅ AMOSTRA NEGATIVA</option>
+                                    <option value="POSITIVO">LAUDO POSITIVO PARA VETORES</option>
+                                    <option value="NEGATIVO">AMOSTRA NEGATIVA</option>
                                 </select>
                             </div>
                         </div>

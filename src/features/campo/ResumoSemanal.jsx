@@ -123,12 +123,14 @@ export default function ResumoSemanal({ setTelaAtual }) {
                 for (const ficha of fichasParaSubir) {
                     const imoveisNormalizados = (ficha.imoveis || []).map(imv => ({
                         ...imv,
+                        depositosTratados: Number(imv.depositosTratados || 0),
                         observacoes: imv.observacoes || imv.observacao || '',
                         focoEncontrado: Boolean(imv.focoEncontrado || (imv.coletas && imv.coletas.length > 0))
                     }));
 
                     const payloadValido = {
                         bairro: ficha.bairro || 'Não informado',
+                        estrato: ficha.estrato || '',
                         codigo: ficha.codigo || '0',
                         desmembramento: ficha.desmembramento || '',
                         zona: ficha.zona || 'URBANA',

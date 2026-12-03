@@ -9,7 +9,7 @@ import Select from 'react-select';
 function obterSemanaEpidemiologicaAtual() {
     const hoje = new Date();
     const inicioAno = new Date(hoje.getFullYear(), 0, 1);
-    const diaSemanaInicio = inicioAno.getDay(); // 0 = Domingo
+    const diaSemanaInicio = inicioAno.getDay();
     const offsetPrimeiroDomingo = diaSemanaInicio <= 3 ? -diaSemanaInicio : 7 - diaSemanaInicio;
     const inicioSemana1 = new Date(hoje.getFullYear(), 0, 1 + offsetPrimeiroDomingo);
     const diffDias = Math.floor((hoje - inicioSemana1) / (1000 * 60 * 60 * 24));
@@ -35,6 +35,7 @@ export default function FormularioBoletimBase({
     const [cabecalho, setCabecalho] = useState({
         regional: '',
         bairro: '',
+        estrato: '',
         zona: 'URBANA',
         codigo: '',
         desmembramento: '',
@@ -55,6 +56,7 @@ export default function FormularioBoletimBase({
         teveDepositoEliminado: false,
         a2_elim: 0, b_elim: 0, c_elim: 0, d1_elim: 0, d2_elim: 0, e_elim: 0,
         observacao: '',
+        depositosTratados: 0,
         larvicidaGrama: 0,
         focoEncontrado: false,
         coletas: [],
@@ -110,6 +112,17 @@ export default function FormularioBoletimBase({
         setHeaderMinimizado(true);
     };
 
+    const handleLarvicidaChange = (valorTexto) => {
+        const gramas = parseFloat(valorTexto) || 0;
+        setImovelAtual(prev => ({
+            ...prev,
+            larvicidaGrama: gramas,
+            depositosTratados: gramas > 0
+                ? (prev.depositosTratados > 0 ? prev.depositosTratados : (prev.a2 > 0 ? prev.a2 : 1))
+                : 0
+        }));
+    };
+
     const handleAdicionarImovel = (e) => {
         e.preventDefault();
         if (!cabecalho.regional || !cabecalho.bairro) {
@@ -130,8 +143,13 @@ export default function FormularioBoletimBase({
             setHeaderMinimizado(true);
         }
 
+        const depTratadosFinal = imovelAtual.larvicidaGrama > 0
+            ? Math.max(1, parseInt(imovelAtual.depositosTratados, 10) || 1)
+            : 0;
+
         const imovelParaSalvar = {
             ...imovelAtual,
+            depositosTratados: depTratadosFinal,
             focoEncontrado: Boolean(imovelAtual.focoEncontrado || imovelAtual.coletas.length > 0),
             a2_elim: imovelAtual.teveDepositoEliminado ? imovelAtual.a2_elim : 0,
             b_elim: imovelAtual.teveDepositoEliminado ? imovelAtual.b_elim : 0,
@@ -153,6 +171,7 @@ export default function FormularioBoletimBase({
             teveDepositoEliminado: false,
             a2_elim: 0, b_elim: 0, c_elim: 0, d1_elim: 0, d2_elim: 0, e_elim: 0,
             observacao: '',
+            depositosTratados: 0,
             larvicidaGrama: 0,
             focoEncontrado: false,
             coletas: [],
@@ -197,9 +216,13 @@ export default function FormularioBoletimBase({
         }).filter(Boolean);
 
         const semanaFormatada = String(cabecalho.semana).replace(/\D/g, '').padStart(2, '0');
+        const estratoFormatado = cabecalho.estrato
+            ? String(cabecalho.estrato).replace(/\D/g, '').padStart(2, '0')
+            : '';
 
         const payloadOffline = {
             ...cabecalho,
+            estrato: estratoFormatado,
             semana: semanaFormatada,
             ciclo: String(cabecalho.ciclo).trim(),
             solicitacao_id: tipoBoletim === 'BLOQUEIO' ? solicitacaoId : null,
@@ -243,7 +266,8 @@ export default function FormularioBoletimBase({
 
     const opcoesBairros = bairrosFiltrados.map(b => ({
         value: b.nome,
-        label: b.nome
+        label: b.estrato ? `${b.nome} (Est. ${b.estrato})` : b.nome,
+        estrato: b.estrato || ''
     }));
 
     const opcoesAgentes = agentesFiltrados.map(a => ({
@@ -326,12 +350,12 @@ export default function FormularioBoletimBase({
                     </div>
 
                     <div className="row">
-                        <div className="col-12 col-sm-4 mb-3">
+                        <div className="col-12 col-sm-3 mb-3">
                             <div className="br-select w-100">
                                 <label>Regional *</label>
                                 <select
                                     value={cabecalho.regional}
-                                    onChange={(e) => setCabecalho({ ...cabecalho, regional: e.target.value, bairro: '' })}
+                                    onChange={(e) => setCabecalho({ ...cabecalho, regional: e.target.value, bairro: '', estrato: '' })}
                                 >
                                     <option value="">Selecione...</option>
                                     <option value="Norte">Norte</option>
@@ -342,14 +366,18 @@ export default function FormularioBoletimBase({
                             </div>
                         </div>
 
-                        <div className="col-12 col-sm-4 mb-3">
+                        <div className="col-12 col-sm-5 mb-3">
                             <div className="br-input w-100">
                                 <label style={{ display: 'block', marginBottom: '4px' }}>Bairro *</label>
                                 <Select
                                     options={opcoesBairros}
                                     value={opcoesBairros.find(opt => opt.value === cabecalho.bairro) || null}
                                     onChange={(selectedOption) => {
-                                        setCabecalho({ ...cabecalho, bairro: selectedOption ? selectedOption.value : '' });
+                                        setCabecalho({
+                                            ...cabecalho,
+                                            bairro: selectedOption ? selectedOption.value : '',
+                                            estrato: selectedOption ? selectedOption.estrato : ''
+                                        });
                                     }}
                                     isDisabled={!cabecalho.regional}
                                     placeholder={cabecalho.regional ? 'Buscar bairro...' : 'Escolha a Regional'}
@@ -361,7 +389,19 @@ export default function FormularioBoletimBase({
                             </div>
                         </div>
 
-                        <div className="col-12 col-sm-4 mb-3">
+                        <div className="col-6 col-sm-2 mb-3">
+                            <div className="br-input">
+                                <label>Estrato</label>
+                                <input
+                                    type="text"
+                                    placeholder="Ex: 21"
+                                    value={cabecalho.estrato}
+                                    onChange={e => setCabecalho({ ...cabecalho, estrato: e.target.value })}
+                                />
+                            </div>
+                        </div>
+
+                        <div className="col-6 col-sm-2 mb-3">
                             <div className="br-select w-100">
                                 <label>Zona</label>
                                 <select
@@ -481,7 +521,7 @@ export default function FormularioBoletimBase({
                 >
                     <span className="text-weight-semi-bold cabecalho-minimizado-texto">
                         <i className="fas fa-map-pin mr-2 cabecalho-minimizado-destaque"></i>
-                        {cabecalho.bairro || 'Sem Bairro'} | Ciclo {cabecalho.ciclo} • SE {cabecalho.semana} | ACEs: {qtdAgentesValidos}
+                        {cabecalho.bairro || 'Sem Bairro'} {cabecalho.estrato ? `(Est. ${cabecalho.estrato})` : ''} | Ciclo {cabecalho.ciclo} &bull; SE {cabecalho.semana} | ACEs: {qtdAgentesValidos}
                     </span>
                     <span className="text-weight-bold cabecalho-minimizado-acao">
                         Alterar <i className="fas fa-edit ml-1"></i>
@@ -578,22 +618,46 @@ export default function FormularioBoletimBase({
                     </div>
                 </div>
 
-                {/* TRATAMENTO QUÍMICO (LARVICIDA) */}
-                {imovelAtual.a2 > 0 && (
-                    <div className="br-card p-3 mb-3 bg-warning-pastel border border-warning card-larvicida">
-                        <div className="text-weight-bold text-down-01 text-warning mb-1">
-                            <i className="fas fa-flask mr-1"></i> Tratamento Focal Vinculado (Depósito A2)
+                {/* TRATAMENTO QUÍMICO (LARVICIDA + QTD. DEPÓSITOS TRATADOS) */}
+                <div className="br-card p-3 mb-3 bg-warning-pastel border border-warning card-larvicida">
+                    <div className="text-weight-bold text-down-01 text-warning mb-1">
+                        <i className="fas fa-flask mr-1"></i> Tratamento Focal (Larvicida)
+                    </div>
+                    <p className="text-down-02 text-secondary-07 mb-2">
+                        Informe a quantidade de gramas aplicadas e o número exato de depósitos tratados neste imóvel:
+                    </p>
+                    <div className="row">
+                        <div className="col-6">
+                            <div className="br-input">
+                                <label>Larvicida (g)</label>
+                                <input
+                                    type="number"
+                                    step="0.1"
+                                    min="0"
+                                    placeholder="Ex: 2.5"
+                                    value={imovelAtual.larvicidaGrama || ''}
+                                    onChange={e => handleLarvicidaChange(e.target.value)}
+                                />
+                            </div>
                         </div>
-                        <p className="text-down-02 text-secondary-07 mb-2">Lançamento obrigatório de dosagem em gramas para recipientes de armazenamento d'água:</p>
-                        <div className="br-input w-50">
-                            <input
-                                type="number" step="0.1" min="0" placeholder="Ex: 2.5"
-                                value={imovelAtual.larvicidaGrama || ''}
-                                onChange={e => setImovelAtual({ ...imovelAtual, larvicidaGrama: parseFloat(e.target.value) || 0 })}
-                            />
+                        <div className="col-6">
+                            <div className="br-input">
+                                <label>Nº Dep. Tratados</label>
+                                <input
+                                    type="number"
+                                    min="0"
+                                    placeholder="Ex: 2"
+                                    value={imovelAtual.depositosTratados || ''}
+                                    disabled={!(imovelAtual.larvicidaGrama > 0)}
+                                    onChange={e => setImovelAtual({
+                                        ...imovelAtual,
+                                        depositosTratados: Math.max(0, parseInt(e.target.value, 10) || 0)
+                                    })}
+                                />
+                            </div>
                         </div>
                     </div>
-                )}
+                </div>
 
                 {/* SEÇÃO DE ELIMINAÇÃO FÍSICA */}
                 <div className="p-3 border rounded mb-3 bg-danger-pastel border-danger card-eliminacao">
@@ -695,13 +759,13 @@ export default function FormularioBoletimBase({
                                     <div className="br-select w-100 small">
                                         <label>Depósito</label>
                                         <select value={tipoDepositoTubo} onChange={e => setTipoDepositoTubo(e.target.value)}>
-                                            <option value="A1">A1</option>
                                             <option value="A2">A2</option>
                                             <option value="B">B</option>
                                             <option value="C">C</option>
                                             <option value="D1">D1</option>
                                             <option value="D2">D2</option>
                                             <option value="E">E</option>
+                                            <option value="A1">A1</option>
                                         </select>
                                     </div>
                                 </div>
@@ -841,7 +905,7 @@ export default function FormularioBoletimBase({
 
                         <div className="br-modal-body pt-3 pb-3">
                             <p className="text-secondary-07 text-down-01 mb-3">
-                                Confira a lista dos <strong>{listaImoveis.length}</strong> imóveis registrados (Ciclo {cabecalho.ciclo} • SE {cabecalho.semana}) antes de fechar a folha da rua.
+                                Confira a lista dos <strong>{listaImoveis.length}</strong> imóveis registrados (Ciclo {cabecalho.ciclo} &bull; SE {cabecalho.semana}) antes de fechar a folha da rua.
                             </p>
 
                             <div className="br-list lista-modal-scroll">
@@ -863,6 +927,11 @@ export default function FormularioBoletimBase({
                                                     <span className="br-tag small tag-revisao-clara">
                                                         Insp: {imv.a2 + imv.b + imv.c + imv.d1 + imv.d2 + imv.e}
                                                     </span>
+                                                    {imv.larvicidaGrama > 0 && (
+                                                        <span className="br-tag small tag-revisao-clara">
+                                                            Trat: {imv.depositosTratados} dep. ({imv.larvicidaGrama}g)
+                                                        </span>
+                                                    )}
                                                     {imv.focoEncontrado && (
                                                         <span className="br-tag small bg-danger text-white text-weight-bold">FOCO</span>
                                                     )}
