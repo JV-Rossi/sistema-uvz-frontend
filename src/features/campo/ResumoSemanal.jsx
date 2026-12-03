@@ -125,7 +125,7 @@ export default function ResumoSemanal({ setTelaAtual }) {
                         ...imv,
                         depositosTratados: Number(imv.depositosTratados || 0),
                         observacoes: imv.observacoes || imv.observacao || '',
-                        focoEncontrado: Boolean(imv.focoEncontrado || (imv.coletas && imv.coletas.length > 0))
+                        focoEncontrado: false
                     }));
 
                     const payloadValido = {
@@ -164,6 +164,21 @@ export default function ResumoSemanal({ setTelaAtual }) {
             const fichasAntigasSincronizadas = (await db.fichas_soltas.toArray())
                 .filter(f => f.sincronizado === true)
                 .map(f => f.id);
+
+            const anoCorrente = new Date().getFullYear();
+            const chaveCache = `ultimoNumeroAmostra_${matricula}_${anoCorrente}`;
+            try {
+                const resNum = await api.get(`/amostras/ultimo-numero/${matricula}`, {
+                    params: { ano: anoCorrente }
+                });
+                const ultimoSrv = Number(resNum.data?.ultimoNumero || 0);
+                const atualCache = parseInt(localStorage.getItem(chaveCache) || '0', 10) || 0;
+                if (ultimoSrv > atualCache) {
+                    localStorage.setItem(chaveCache, String(ultimoSrv));
+                }
+            } catch {
+                // Ignora falha pontual de rede
+            }
 
             if (fichasAntigasSincronizadas.length > 0) {
                 await db.fichas_soltas.bulkDelete(fichasAntigasSincronizadas);

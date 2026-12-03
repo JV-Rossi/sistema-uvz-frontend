@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { tabelaBairros } from '../../shared/utils/dadosBairros';
 import { listaAgentes as listaAgentesOficiais } from '../../shared/utils/dadosAgentes';
 import { db } from '../../core/dbLocal';
+import api from '../../core/api';
 import './FormularioBoletimBase.css';
 import Select from 'react-select';
 
@@ -17,6 +18,22 @@ function obterSemanaEpidemiologicaAtual() {
     return String(Math.min(Math.max(semana, 1), 53)).padStart(2, '0');
 }
 
+function extrairNumeroInteiro(valor) {
+    if (valor === null || valor === undefined) return 0;
+    const digitos = String(valor).replace(/\D/g, '');
+    return digitos ? parseInt(digitos, 10) : 0;
+}
+
+function obterAnoDataBr(dataBr) {
+    if (!dataBr || typeof dataBr !== 'string') return new Date().getFullYear();
+    const partes = dataBr.split('/');
+    if (partes.length === 3 && partes[2].length === 4) {
+        const ano = parseInt(partes[2], 10);
+        if (!Number.isNaN(ano)) return ano;
+    }
+    return new Date().getFullYear();
+}
+
 export default function FormularioBoletimBase({
     titulo,
     subtitulo,
@@ -26,11 +43,17 @@ export default function FormularioBoletimBase({
     opcoesCategoriasCustomizadas
 }) {
     const nomeLogado = localStorage.getItem('userName') || '';
+    const matriculaLogada = (localStorage.getItem('userMatricula') || 'DESCONHECIDO').trim();
     const titularPadronizado = nomeLogado.toUpperCase();
+    const anoAtual = new Date().getFullYear();
+    const chaveCacheAmostra = `ultimoNumeroAmostra_${matriculaLogada}_${anoAtual}`;
 
     const [listaImoveis, setListaImoveis] = useState([]);
     const [modalRevisaoAberto, setModalRevisaoAberto] = useState(false);
     const [headerMinimizado, setHeaderMinimizado] = useState(false);
+    const [maiorNumeroHistorico, setMaiorNumeroHistorico] = useState(() => {
+        return parseInt(localStorage.getItem(chaveCacheAmostra) || '0', 10) || 0;
+    });
 
     const [cabecalho, setCabecalho] = useState({
         regional: '',
@@ -58,16 +81,82 @@ export default function FormularioBoletimBase({
         observacao: '',
         depositosTratados: 0,
         larvicidaGrama: 0,
-        focoEncontrado: false,
         coletas: [],
         teveColeta: false
     });
 
     // Estados temporários para adição de tubo de coleta
-    const [tuboInput, setTuboInput] = useState('');
     const [tipoDepositoTubo, setTipoDepositoTubo] = useState('A2');
     const [larvasInput, setLarvasInput] = useState('');
     const [pupasInput, setPupasInput] = useState('');
+
+    // Sincroniza o maior número de amostra do agente no ano (Dexie local + Servidor se online)
+    useEffect(() => {
+        let ativo = true;
+
+        const carregarSequenciaAmostras = async () => {
+            let maxEncontrado = parseInt(localStorage.getItem(chaveCacheAmostra) || '0', 10) || 0;
+
+            // 1. Varre fichas locais do agente neste ano no Dexie (funciona 100% offline)
+            try {
+                const fichasLocais = await db.fichas_soltas.toArray();
+                fichasLocais.forEach((ficha) => {
+                    if (String(ficha.titular_matricula || '').trim() !== matriculaLogada) return;
+                    if (obterAnoDataBr(ficha.data) !== anoAtual) return;
+                    (ficha.imoveis || []).forEach((imv) => {
+                        (imv.coletas || []).forEach((col) => {
+                            const num = extrairNumeroInteiro(col.numeroTubo || col.numero_amostra);
+                            if (num > maxEncontrado) maxEncontrado = num;
+                        });
+                    });
+                });
+            } catch (err) {
+                console.error('Erro ao ler sequência local de amostras:', err);
+            }
+
+            // 2. Se estiver online, consulta o último número consolidado no PostgreSQL para este ano
+            if (navigator.onLine && matriculaLogada !== 'DESCONHECIDO') {
+                try {
+                    const res = await api.get(`/amostras/ultimo-numero/${matriculaLogada}`, {
+                        params: { ano: anoAtual }
+                    });
+                    const ultimoServidor = Number(res.data?.ultimoNumero || 0);
+                    if (ultimoServidor > maxEncontrado) {
+                        maxEncontrado = ultimoServidor;
+                    }
+                } catch {
+                    // Em área sem sinal ou servidor em cold-start, mantém o contador offline sem bloquear o agente
+                }
+            }
+
+            if (ativo) {
+                localStorage.setItem(chaveCacheAmostra, String(maxEncontrado));
+                setMaiorNumeroHistorico(maxEncontrado);
+            }
+        };
+
+        carregarSequenciaAmostras();
+        return () => { ativo = false; };
+    }, [matriculaLogada, anoAtual, chaveCacheAmostra]);
+
+    // Próximo número automático da amostra (reinicia em 01 a cada ano civil)
+    const proximoNumeroAmostra = useMemo(() => {
+        let maior = maiorNumeroHistorico;
+
+        listaImoveis.forEach((imv) => {
+            (imv.coletas || []).forEach((col) => {
+                const num = extrairNumeroInteiro(col.numeroTubo);
+                if (num > maior) maior = num;
+            });
+        });
+
+        (imovelAtual.coletas || []).forEach((col) => {
+            const num = extrairNumeroInteiro(col.numeroTubo);
+            if (num > maior) maior = num;
+        });
+
+        return String(maior + 1).padStart(2, '0');
+    }, [maiorNumeroHistorico, listaImoveis, imovelAtual.coletas]);
 
     // ==========================================
     // INTERAÇÕES E MANIPULAÇÕES DE FLUXO
@@ -147,10 +236,11 @@ export default function FormularioBoletimBase({
             ? Math.max(1, parseInt(imovelAtual.depositosTratados, 10) || 1)
             : 0;
 
+        // Foco positivo só pode ser confirmado pelo laboratório após análise do tubo
         const imovelParaSalvar = {
             ...imovelAtual,
             depositosTratados: depTratadosFinal,
-            focoEncontrado: Boolean(imovelAtual.focoEncontrado || imovelAtual.coletas.length > 0),
+            focoEncontrado: false,
             a2_elim: imovelAtual.teveDepositoEliminado ? imovelAtual.a2_elim : 0,
             b_elim: imovelAtual.teveDepositoEliminado ? imovelAtual.b_elim : 0,
             c_elim: imovelAtual.teveDepositoEliminado ? imovelAtual.c_elim : 0,
@@ -173,7 +263,6 @@ export default function FormularioBoletimBase({
             observacao: '',
             depositosTratados: 0,
             larvicidaGrama: 0,
-            focoEncontrado: false,
             coletas: [],
             teveColeta: false
         }));
@@ -220,6 +309,16 @@ export default function FormularioBoletimBase({
             ? String(cabecalho.estrato).replace(/\D/g, '').padStart(2, '0')
             : '';
 
+        // Atualiza o maior número de amostra utilizado neste ano no cache local do agente
+        let maiorNestaFicha = maiorNumeroHistorico;
+        listaImoveis.forEach((imv) => {
+            (imv.coletas || []).forEach((col) => {
+                const num = extrairNumeroInteiro(col.numeroTubo);
+                if (num > maiorNestaFicha) maiorNestaFicha = num;
+            });
+        });
+        localStorage.setItem(chaveCacheAmostra, String(maiorNestaFicha));
+
         const payloadOffline = {
             ...cabecalho,
             estrato: estratoFormatado,
@@ -229,7 +328,7 @@ export default function FormularioBoletimBase({
             tipo_boletim: tipoBoletim,
             imoveis: listaImoveis,
             total_imoveis: listaImoveis.length,
-            titular_matricula: localStorage.getItem('userMatricula') || 'DESCONHECIDO',
+            titular_matricula: matriculaLogada,
             equipe_parceiros: equipeComMatriculas,
             sincronizado: false,
             data_registro: new Date().toISOString()
@@ -292,40 +391,27 @@ export default function FormularioBoletimBase({
     // ==========================================
     const handleAdicionarTubo = (e) => {
         e.preventDefault();
-        if (!tuboInput.trim()) {
-            alert('Digite o Nº da Amostra (Tubo)!');
-            return;
-        }
-
-        if (imovelAtual.coletas.some(c => c.numeroTubo === tuboInput.trim())) {
-            alert('Esta amostra já foi adicionada para este imóvel!');
-            return;
-        }
+        const numeroGerado = proximoNumeroAmostra;
 
         setImovelAtual(prev => ({
             ...prev,
-            focoEncontrado: true,
             coletas: [...prev.coletas, {
-                numeroTubo: tuboInput.trim(),
+                numeroTubo: numeroGerado,
                 deposito: tipoDepositoTubo,
                 larvas: larvasInput === '' ? 0 : parseInt(larvasInput, 10),
                 pupas: pupasInput === '' ? 0 : parseInt(pupasInput, 10)
             }]
         }));
 
-        setTuboInput('');
         setLarvasInput('');
         setPupasInput('');
     };
 
     const handleRemoverTubo = (indexParaRemover) => {
-        setImovelAtual(prev => {
-            const novasColetas = prev.coletas.filter((_, idx) => idx !== indexParaRemover);
-            return {
-                ...prev,
-                coletas: novasColetas
-            };
-        });
+        setImovelAtual(prev => ({
+            ...prev,
+            coletas: prev.coletas.filter((_, idx) => idx !== indexParaRemover)
+        }));
     };
 
     return (
@@ -689,30 +775,14 @@ export default function FormularioBoletimBase({
                     )}
                 </div>
 
-                {/* ================= SEÇÃO: CONTROLE DE COLETAS E FOCO ================= */}
+                {/* ================= SEÇÃO: COLETA DE LARVAS / PUPAS (TUBO) ================= */}
                 <div
                     className="p-3 border rounded mb-3"
                     style={{
                         borderLeft: '4px solid #1351b4',
-                        backgroundColor: imovelAtual.teveColeta || imovelAtual.focoEncontrado ? '#f4f9ff' : '#ffffff'
+                        backgroundColor: imovelAtual.teveColeta ? '#f4f9ff' : '#ffffff'
                     }}
                 >
-                    <div className="br-checkbox mb-2">
-                        <input
-                            id="checkbox-foco-encontrado"
-                            type="checkbox"
-                            checked={imovelAtual.focoEncontrado}
-                            onChange={e => setImovelAtual(prev => ({ ...prev, focoEncontrado: e.target.checked }))}
-                        />
-                        <label
-                            htmlFor="checkbox-foco-encontrado"
-                            className="text-weight-bold m-0"
-                            style={{ color: '#b71c1c', cursor: 'pointer' }}
-                        >
-                            Foco Positivo Encontrado neste Imóvel?
-                        </label>
-                    </div>
-
                     <div className="br-checkbox">
                         <input
                             id="checkbox-teve-coleta"
@@ -723,7 +793,6 @@ export default function FormularioBoletimBase({
                                 setImovelAtual(prev => ({
                                     ...prev,
                                     teveColeta: marcado,
-                                    focoEncontrado: marcado ? true : prev.focoEncontrado,
                                     coletas: marcado ? prev.coletas : []
                                 }));
                             }}
@@ -733,25 +802,30 @@ export default function FormularioBoletimBase({
                             className="text-weight-bold m-0"
                             style={{ color: '#1351b4', cursor: 'pointer' }}
                         >
-                            Houve Coleta de Larvas (Tubo) na Visita?
+                            Houve Coleta de Larvas / Pupas (Tubo) na Visita?
                         </label>
                     </div>
 
                     {imovelAtual.teveColeta && (
                         <div className="mt-3 pt-3 animate__animated animate__fadeInFast" style={{ borderTop: '1px solid #bbdefb' }}>
-                            <div className="text-weight-bold mb-2" style={{ color: '#1351b4' }}>
-                                <i className="fas fa-vial mr-1"></i> Coleta de Larvas (Laboratório / Entomologia)
+                            <div className="d-flex justify-content-between align-items-center flex-wrap mb-2" style={{ gap: '8px' }}>
+                                <div className="text-weight-bold" style={{ color: '#1351b4' }}>
+                                    <i className="fas fa-vial mr-1"></i> Coleta de Amostra (Encaminhamento ao Laboratório)
+                                </div>
+                                <span className="text-down-02 text-secondary-07">
+                                    Sequência anual {anoAtual} &bull; Matrícula {matriculaLogada}
+                                </span>
                             </div>
 
                             <div className="row align-items-end mb-3">
                                 <div className="col-sm-3 col-6 mb-2">
                                     <div className="br-input small">
-                                        <label>Nº Amostra</label>
+                                        <label>Nº Amostra (Auto)</label>
                                         <input
                                             type="text"
-                                            placeholder="Ex: 01"
-                                            value={tuboInput}
-                                            onChange={e => setTuboInput(e.target.value)}
+                                            value={proximoNumeroAmostra}
+                                            readOnly
+                                            style={{ backgroundColor: '#e9f2ff', fontWeight: 'bold', color: '#1351b4', cursor: 'default' }}
                                         />
                                     </div>
                                 </div>
@@ -765,7 +839,6 @@ export default function FormularioBoletimBase({
                                             <option value="D1">D1</option>
                                             <option value="D2">D2</option>
                                             <option value="E">E</option>
-                                            <option value="A1">A1</option>
                                         </select>
                                     </div>
                                 </div>
@@ -802,7 +875,7 @@ export default function FormularioBoletimBase({
 
                             {imovelAtual.coletas.length > 0 ? (
                                 <div className="p-2 border rounded bg-white">
-                                    <div className="text-down-02 text-secondary-06 text-weight-medium mb-1">Amostras vinculadas a esta casa:</div>
+                                    <div className="text-down-02 text-secondary-06 text-weight-medium mb-1">Amostras vinculadas a este imóvel:</div>
                                     <div className="d-flex flex-wrap" style={{ gap: '6px' }}>
                                         {imovelAtual.coletas.map((col, idx) => (
                                             <span key={idx} className="br-tag small tag-tubo-lira d-flex align-items-center">
@@ -814,7 +887,7 @@ export default function FormularioBoletimBase({
                                 </div>
                             ) : (
                                 <p className="text-down-02 text-danger text-weight-medium m-0">
-                                    <i className="fas fa-exclamation-triangle mr-1"></i> Nenhuma amostra registrada neste imóvel ainda.
+                                    <i className="fas fa-exclamation-triangle mr-1"></i> Clique no botão "+" para vincular a amostra #{proximoNumeroAmostra} a este imóvel.
                                 </p>
                             )}
                         </div>
@@ -827,7 +900,7 @@ export default function FormularioBoletimBase({
                     <textarea
                         className="textarea-observacao"
                         rows="2"
-                        placeholder="Ex: Cão bravo, imóvel fechado para imobiliária, foco destruído..."
+                        placeholder="Ex: Cão bravo, imóvel fechado para imobiliária..."
                         value={imovelAtual.observacao}
                         onChange={e => setImovelAtual({ ...imovelAtual, observacao: e.target.value })}
                     />
@@ -867,6 +940,9 @@ export default function FormularioBoletimBase({
                                                 Visita: {traduzirVisita(ultimo.pendencia)}
                                             </span>
                                             <span><i className="fas fa-search mr-1 text-warning"></i> Inspecionados: {ultimo.a2 + ultimo.b + ultimo.c + ultimo.d1 + ultimo.d2 + ultimo.e}</span>
+                                            {ultimo.coletas && ultimo.coletas.length > 0 && (
+                                                <span><i className="fas fa-vial mr-1 text-primary-default"></i> Tubos: {ultimo.coletas.map(c => c.numeroTubo).join(', ')}</span>
+                                            )}
                                         </div>
                                     </div>
                                     <button
@@ -931,9 +1007,6 @@ export default function FormularioBoletimBase({
                                                         <span className="br-tag small tag-revisao-clara">
                                                             Trat: {imv.depositosTratados} dep. ({imv.larvicidaGrama}g)
                                                         </span>
-                                                    )}
-                                                    {imv.focoEncontrado && (
-                                                        <span className="br-tag small bg-danger text-white text-weight-bold">FOCO</span>
                                                     )}
                                                 </div>
 

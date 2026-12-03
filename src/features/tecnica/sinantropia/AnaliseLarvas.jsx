@@ -47,6 +47,7 @@ export default function AnaliseLarvas() {
 
                 return {
                     id: tubo.id,
+                    numeroTubo: tubo.numeroTubo || String(tubo.id),
                     agente: tubo.visita?.titularMatricula || 'Não informado',
                     distrito: tubo.visita?.regional || 'Não informado',
                     bairro: tubo.visita?.bairro || 'Não informado',
@@ -92,7 +93,7 @@ export default function AnaliseLarvas() {
             const response = await api.put(`/amostras/${amostraSelecionada.id}/laudo`, laudo);
 
             if (response.status === 200 || response.status === 204) {
-                alert(`Laudo da Amostra ${amostraSelecionada.id} salvo com sucesso no sistema central da UVZ!`);
+                alert(`Laudo da Amostra #${amostraSelecionada.numeroTubo} salvo com sucesso!`);
                 setAmostrasAguardando(prev => prev.filter(a => a.id !== amostraSelecionada.id));
                 setAmostraSelecionada(null);
                 setLaudo(ESTADO_INICIAL_LAUDO);
@@ -128,10 +129,11 @@ export default function AnaliseLarvas() {
                         <table className="tabela-tecnica">
                             <thead>
                                 <tr>
-                                    <th>Cód. Amostra</th>
+                                    <th>Nº Amostra</th>
                                     <th>Agente de Campo</th>
                                     <th>Distrito</th>
                                     <th>Tipo de Trabalho</th>
+                                    <th>Depósito</th>
                                     <th>Data Coleta</th>
                                     <th className="txt-center">Ação</th>
                                 </tr>
@@ -139,23 +141,26 @@ export default function AnaliseLarvas() {
                             <tbody>
                                 {carregando ? (
                                     <tr>
-                                        <td colSpan="6" className="txt-center py-4">
+                                        <td colSpan="7" className="txt-center py-4">
                                             <i className="fas fa-spinner fa-spin mr-2"></i> Conectando à bancada digital da UVZ...
                                         </td>
                                     </tr>
                                 ) : amostrasAguardando.length === 0 ? (
                                     <tr>
-                                        <td colSpan="6" className="txt-center text-muted py-4">
+                                        <td colSpan="7" className="txt-center text-muted py-4">
                                             Nenhuma amostra pendente de análise no momento.
                                         </td>
                                     </tr>
                                 ) : (
                                     amostrasAguardando.map((amostra) => (
                                         <tr key={amostra.id}>
-                                            <td className="font-weight-bold id-amostra-destaque">{amostra.id}</td>
+                                            <td className="font-weight-bold id-amostra-destaque">
+                                                #{amostra.numeroTubo}
+                                            </td>
                                             <td>{obterNomeAgente(amostra.agente)}</td>
                                             <td>{amostra.distrito}</td>
                                             <td>{amostra.tipoTrabalho}</td>
+                                            <td>{amostra.tipoDeposito || '-'}</td>
                                             <td>{amostra.dataColeta}</td>
                                             <td className="txt-center">
                                                 <button
@@ -185,7 +190,10 @@ export default function AnaliseLarvas() {
                     </button>
 
                     <div className="br-card p-3 mb-4 card-informacao-amostra">
-                        <h4 className="text-primary mb-2">Amostra sob Análise: <strong>{amostraSelecionada.id}</strong></h4>
+                        <h4 className="text-primary mb-2">
+                            Amostra sob Análise: <strong>#{amostraSelecionada.numeroTubo}</strong>{' '}
+                            <span className="text-muted text-down-01">(Protocolo #{amostraSelecionada.id})</span>
+                        </h4>
 
                         <div className="grid-info-amostra">
                             <div><strong>Coletado por:</strong> {obterNomeAgente(amostraSelecionada.agente)}</div>
@@ -202,7 +210,6 @@ export default function AnaliseLarvas() {
                         <div className="sessao-titulo mb-3">Discriminação de Espécies (Padrão PNCD / LIRAa)</div>
 
                         <div className="grid-form mb-4">
-                            {/* Bloco Aedes aegypti */}
                             <div className="form-group p-3 card-especie-grupo">
                                 <h4 className="titulo-especie-aedes">Aedes aegypti</h4>
                                 <label className="mt-2">Qtd. Larvas:</label>
@@ -211,7 +218,6 @@ export default function AnaliseLarvas() {
                                 <input type="number" min="0" className="br-input" value={laudo.aegyptiPupas} onChange={(e) => handleInputChange('aegyptiPupas', e.target.value)} />
                             </div>
 
-                            {/* Bloco Aedes albopictus */}
                             <div className="form-group p-3 card-especie-grupo">
                                 <h4 className="titulo-especie-aedes">Aedes albopictus</h4>
                                 <label className="mt-2">Qtd. Larvas:</label>
@@ -220,7 +226,6 @@ export default function AnaliseLarvas() {
                                 <input type="number" min="0" className="br-input" value={laudo.albopictusPupas} onChange={(e) => handleInputChange('albopictusPupas', e.target.value)} />
                             </div>
 
-                            {/* Bloco Sabethes (Exigido nas planilhas oficiais LIRAa) */}
                             <div className="form-group p-3 card-especie-grupo">
                                 <h4 className="titulo-especie-aedes" style={{ color: '#0d9488' }}>Sabethes</h4>
                                 <label className="mt-2">Qtd. Larvas:</label>
@@ -229,7 +234,6 @@ export default function AnaliseLarvas() {
                                 <input type="number" min="0" className="br-input" value={laudo.sabethesPupas} onChange={(e) => handleInputChange('sabethesPupas', e.target.value)} />
                             </div>
 
-                            {/* Bloco Outras Ocorrências */}
                             <div className="form-group p-3 card-especie-grupo">
                                 <h4 className="titulo-especie-outros">Outras Ocorrências</h4>
                                 <label className="mt-2">Especificar achados microscópicos:</label>
