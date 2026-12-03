@@ -30,11 +30,11 @@ export default function ExportacoesOficiais() {
   // 'ROTINA_PNCD' | 'PE' | 'LIRAA'
   const [documentoAtivo, setDocumentoAtivo] = useState('ROTINA_PNCD');
 
-  // Filtros compartilhados
-  const [regional, setRegional] = useState('Sul');
+  // Filtros compartilhados ('TODAS' = Geral Cuiabá / Município)
+  const [regional, setRegional] = useState('TODAS');
   const [ano, setAno] = useState(2026);
 
-  // Filtros específicos — Resumo Semanal (PNCD)
+  // Filtros de período (Rotina e P.E.)
   const [modoPeriodo, setModoPeriodo] = useState('SEMANA');
   const [semana, setSemana] = useState('01');
   const [ciclo, setCiclo] = useState(1);
@@ -46,7 +46,7 @@ export default function ExportacoesOficiais() {
   const [bairroBusca, setBairroBusca] = useState('');
   const [incluirHistoricoExcel, setIncluirHistoricoExcel] = useState(false);
 
-  // Filtro específico — LIRAa (SESP)
+  // Filtro específico — LIRAa
   const [cicloLira, setCicloLira] = useState('');
 
   // Estado de dados e UI
@@ -55,67 +55,15 @@ export default function ExportacoesOficiais() {
   const [baixando, setBaixando] = useState('');
   const [erro, setErro] = useState('');
 
-  // Garante regional válida ao entrar em P.E. (evita TODAS se o endpoint exigir uma regional)
+  const isGeralCuiaba = regional === 'TODAS';
+
   const handleTrocarDocumento = (novoDoc) => {
     setDocumentoAtivo(novoDoc);
     setErro('');
     setDados([]);
-    if (novoDoc === 'PE' && regional === 'TODAS') {
-      setRegional('Sul');
+    if (novoDoc === 'PE' && modoPeriodo === 'INTERVALO') {
+      setModoPeriodo('SEMANA');
     }
-  };
-
-  // Consolida visitas LIRAa por bairro para prévia da remessa SESP
-  const consolidarVisitasLira = (visitas) => {
-    const mapa = new Map();
-    visitas.forEach((v) => {
-      const chave = `${(v.regional || '').toUpperCase()}|${(v.bairro || 'NÃO INFORMADO').toUpperCase()}`;
-      if (!mapa.has(chave)) {
-        mapa.set(chave, {
-          regional: v.regional || '-',
-          bairro: v.bairro || 'NÃO INFORMADO',
-          quarteiroes: new Set(),
-          imoveisInspecionados: 0,
-          fechados: 0,
-          recusados: 0,
-          imoveisPositivos: 0,
-          a2: 0, b: 0, c: 0, d1: 0, d2: 0, e: 0,
-          larvicidaGramas: 0
-        });
-      }
-      const item = mapa.get(chave);
-      if (v.quarteirao) item.quarteiroes.add(String(v.quarteirao).trim());
-
-      const pend = (v.pendencia || 'NAO').toUpperCase().trim();
-      if (pend === 'FECHADO') {
-        item.fechados += 1;
-      } else if (pend === 'RECUSADO') {
-        item.recusados += 1;
-      } else {
-        item.imoveisInspecionados += 1;
-      }
-
-      if (v.focoEncontrado) item.imoveisPositivos += 1;
-      item.a2 += Number(v.a2 || 0);
-      item.b += Number(v.b || 0);
-      item.c += Number(v.c || 0);
-      item.d1 += Number(v.d1 || 0);
-      item.d2 += Number(v.d2 || 0);
-      item.e += Number(v.e || 0);
-      item.larvicidaGramas += Number(v.larvicidaGrama || 0);
-    });
-
-    return Array.from(mapa.values()).map((item) => {
-      const iip = item.imoveisInspecionados > 0
-        ? (item.imoveisPositivos * 100) / item.imoveisInspecionados
-        : 0;
-      return {
-        ...item,
-        quarteiroesTrabalhados: item.quarteiroes.size,
-        totalDepositos: item.a2 + item.b + item.c + item.d1 + item.d2 + item.e,
-        indicePredial: iip
-      };
-    });
   };
 
   const carregarDados = async () => {
@@ -144,20 +92,21 @@ export default function ExportacoesOficiais() {
         const res = await api.get('/relatorios/resumo-semanal/dados', { params });
         setDados(Array.isArray(res.data) ? res.data : []);
       } else if (documentoAtivo === 'PE') {
-        const regPe = regional === 'TODAS' ? 'Sul' : regional;
-        const res = await api.get('/relatorios/resumo-pe/dados', {
-          params: { regional: regPe, ano, semana }
-        });
+        const params = { regional, ano, modoPeriodo };
+        if (modoPeriodo === 'SEMANA') params.semana = semana;
+        if (modoPeriodo === 'CICLO') params.ciclo = ciclo;
+        if (modoPeriodo === 'MES') params.mes = mes;
+        if (bairroBusca.trim()) params.bairro = bairroBusca.trim();
+
+        const res = await api.get('/relatorios/resumo-pe/dados', { params });
         setDados(Array.isArray(res.data) ? res.data : []);
       } else if (documentoAtivo === 'LIRAA') {
-        const params = { tipoBoletim: 'LIRA', ano };
-        if (regional !== 'TODAS') params.regional = regional;
+        const params = { regional, ano };
         if (cicloLira) params.ciclo = cicloLira;
         if (bairroBusca.trim()) params.bairro = bairroBusca.trim();
 
-        const res = await api.get('/visitas/pesquisa', { params });
-        const lista = Array.isArray(res.data) ? res.data : [];
-        setDados(consolidarVisitasLira(lista));
+        const res = await api.get('/relatorios/liraa/dados', { params });
+        setDados(Array.isArray(res.data) ? res.data : []);
       }
     } catch (err) {
       console.error('Erro ao carregar dados de exportação oficial:', err);
@@ -179,7 +128,6 @@ export default function ExportacoesOficiais() {
     dataInicio, dataFim, tipoBoletim, agrupamento, incluirHistoricoExcel, cicloLira
   ]);
 
-  // Download de arquivos binários (.xlsx / .xls) vindos do servidor
   const baixarArquivoServidor = async (chaveLoading, endpoint, params, nomeFallback) => {
     setBaixando(chaveLoading);
     try {
@@ -198,14 +146,7 @@ export default function ExportacoesOficiais() {
       window.URL.revokeObjectURL(url);
     } catch (err) {
       console.error(`Erro ao exportar (${chaveLoading}):`, err);
-      if (chaveLoading.includes('SESP')) {
-        alert(
-          'O layout estadual (SESP) ainda não foi vinculado no servidor para este documento.\n' +
-          'Você já pode usar "Exportar Recorte (.csv)" ou anexar o modelo oficial da SESP para ativarmos este botão.'
-        );
-      } else {
-        alert('Template oficial não encontrado para esta regional ou erro ao gerar a planilha no servidor.');
-      }
+      alert('Não foi possível gerar a planilha Excel no servidor. Verifique a conexão e tente novamente.');
     } finally {
       setBaixando('');
     }
@@ -238,31 +179,43 @@ export default function ExportacoesOficiais() {
       ]);
     } else if (documentoAtivo === 'PE') {
       cabecalho = [
-        'Bairro', 'Quart. Trab.', 'PE Inspec.', 'Recus.', 'Fech.', 'Tubos', 'Imóv. Pos.',
+        'Regional', 'Bairro', 'Quart. Trab.', 'PE Inspec.', 'Recus.', 'Fech.', 'Tubos', 'Imóv. Pos.',
         'A2+', 'B+', 'C+', 'D1+', 'D2+', 'E+', 'Total Pos.', 'IIP (%)', 'IB',
         'Dep. Insp.', 'Dep. Elim.', 'Dep. Trat.', 'Imóv. Trat.', 'Larvicida (g)'
       ];
       linhas = dados.map((l) => [
-        l.bairro || '', l.quarteiroesTrabalhados || 0, l.pontosEstrategicos || 0,
+        l.regional || regional, l.bairro || '', l.quarteiroesTrabalhados || 0, l.pontosEstrategicos || 0,
         l.recusados || 0, l.fechados || 0, l.tubos || 0, l.imoveisPositivos || 0,
         l.a2Positivos || 0, l.bPositivos || 0, l.cPositivos || 0,
         l.d1Positivos || 0, l.d2Positivos || 0, l.ePositivos || 0, l.totalPositivos || 0,
-        Number(l.indicePredial || 0).toFixed(1).replace('.', ','),
-        Number(l.indiceBreteau || 0).toFixed(1).replace('.', ','),
+        Number(l.indicePredial || 0).toFixed(2).replace('.', ','),
+        Number(l.indiceBreteau || 0).toFixed(2).replace('.', ','),
         l.depositosInspecionados || 0, l.depositosEliminados || 0,
         l.depositosTratados || 0, l.imoveisTratados || 0,
         Number(l.larvicidaGramas || 0).toFixed(1).replace('.', ',')
       ]);
     } else {
       cabecalho = [
-        'Regional', 'Bairro', 'Quart. Trab.', 'Imóveis Inspec.', 'Positivos', 'IIP (%)',
-        'Fechados', 'Recusados', 'A2', 'B', 'C', 'D1', 'D2', 'E', 'Total Dep.', 'Larvicida (g)'
+        'Estrato', 'Regional', 'Bairro',
+        'Campo TB', 'Campo Outros', 'Campo A2', 'Campo B', 'Campo C', 'Campo D1', 'Campo D2', 'Campo E', 'Campo Tubitos',
+        'Lab Total Tubitos',
+        'Aeg TB', 'Aeg Outros', 'Aeg A2', 'Aeg B', 'Aeg C', 'Aeg D1', 'Aeg D2', 'Aeg E', 'Aeg Total',
+        'Alb TB', 'Alb Outros', 'Alb A2', 'Alb B', 'Alb C', 'Alb D1', 'Alb D2', 'Alb E', 'Alb Total',
+        'Sab TB', 'Sab Outros', 'Sab A2', 'Sab B', 'Sab C', 'Sab D1', 'Sab D2', 'Sab E', 'Sab Total',
+        'IIP A. aegypti (%)'
       ];
       linhas = dados.map((l) => [
-        l.regional, l.bairro, l.quarteiroesTrabalhados, l.imoveisInspecionados, l.imoveisPositivos,
-        Number(l.indicePredial || 0).toFixed(2).replace('.', ','),
-        l.fechados, l.recusados, l.a2, l.b, l.c, l.d1, l.d2, l.e, l.totalDepositos,
-        Number(l.larvicidaGramas || 0).toFixed(1).replace('.', ',')
+        l.estrato || '--', l.regional || '', l.bairro || '',
+        l.imoveisTb || 0, l.imoveisOutros || 0,
+        l.campoA2 || 0, l.campoB || 0, l.campoC || 0, l.campoD1 || 0, l.campoD2 || 0, l.campoE || 0, l.campoTubitos || 0,
+        l.labTotalTubitos || 0,
+        l.aegImoveisTb || 0, l.aegImoveisOutros || 0,
+        l.aegA2 || 0, l.aegB || 0, l.aegC || 0, l.aegD1 || 0, l.aegD2 || 0, l.aegE || 0, l.aegTotal || 0,
+        l.albImoveisTb || 0, l.albImoveisOutros || 0,
+        l.albA2 || 0, l.albB || 0, l.albC || 0, l.albD1 || 0, l.albD2 || 0, l.albE || 0, l.albTotal || 0,
+        l.sabImoveisTb || 0, l.sabImoveisOutros || 0,
+        l.sabA2 || 0, l.sabB || 0, l.sabC || 0, l.sabD1 || 0, l.sabD2 || 0, l.sabE || 0, l.sabTotal || 0,
+        Number(l.iipAegypti || 0).toFixed(2).replace('.', ',')
       ]);
     }
 
@@ -275,7 +228,7 @@ export default function ExportacoesOficiais() {
     const url = window.URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `${documentoAtivo}_${regional}_${ano}.csv`);
+    link.setAttribute('download', `${documentoAtivo}_${isGeralCuiaba ? 'CUIABA' : regional}_${ano}.csv`);
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -311,28 +264,45 @@ export default function ExportacoesOficiais() {
     depositosTratados: 0, imoveisTratados: 0, larvicidaGramas: 0, focos: 0
   }), [dados]);
 
-  const totaisPe = useMemo(() => dados.reduce((acc, i) => ({
-    pe: acc.pe + (i.pontosEstrategicos || 0),
-    positivos: acc.positivos + (i.imoveisPositivos || 0),
-    tubos: acc.tubos + (i.tubos || 0),
-    depPos: acc.depPos + (i.totalPositivos || 0),
-    eliminados: acc.eliminados + (i.depositosEliminados || 0),
-    larvicida: acc.larvicida + (i.larvicidaGramas || 0)
-  }), { pe: 0, positivos: 0, tubos: 0, depPos: 0, eliminados: 0, larvicida: 0 }), [dados]);
+  const totaisPe = useMemo(() => {
+    const base = dados.reduce((acc, i) => ({
+      pe: acc.pe + (i.pontosEstrategicos || 0),
+      positivos: acc.positivos + (i.imoveisPositivos || 0),
+      tubos: acc.tubos + (i.tubos || 0),
+      depPos: acc.depPos + (i.totalPositivos || 0),
+      eliminados: acc.eliminados + (i.depositosEliminados || 0),
+      larvicida: acc.larvicida + (i.larvicidaGramas || 0)
+    }), { pe: 0, positivos: 0, tubos: 0, depPos: 0, eliminados: 0, larvicida: 0 });
+    return {
+      ...base,
+      iipGeral: base.pe > 0 ? (base.positivos * 100) / base.pe : 0,
+      ibGeral: base.pe > 0 ? (base.depPos * 100) / base.pe : 0
+    };
+  }, [dados]);
 
   const totaisLira = useMemo(() => {
     const base = dados.reduce((acc, i) => ({
-      imoveis: acc.imoveis + (i.imoveisInspecionados || 0),
-      positivos: acc.positivos + (i.imoveisPositivos || 0),
-      pendencias: acc.pendencias + (i.fechados || 0) + (i.recusados || 0),
-      depositos: acc.depositos + (i.totalDepositos || 0),
-      larvicida: acc.larvicida + (i.larvicidaGramas || 0)
-    }), { imoveis: 0, positivos: 0, pendencias: 0, depositos: 0, larvicida: 0 });
+      tb: acc.tb + (i.imoveisTb || 0),
+      outros: acc.outros + (i.imoveisOutros || 0),
+      campoTubitos: acc.campoTubitos + (i.campoTubitos || 0),
+      labTubitos: acc.labTubitos + (i.labTotalTubitos || 0),
+      aegImoveis: acc.aegImoveis + (i.aegImoveisTb || 0) + (i.aegImoveisOutros || 0),
+      aegRecipientes: acc.aegRecipientes + (i.aegTotal || 0),
+      albRecipientes: acc.albRecipientes + (i.albTotal || 0),
+      sabRecipientes: acc.sabRecipientes + (i.sabTotal || 0)
+    }), {
+      tb: 0, outros: 0, campoTubitos: 0, labTubitos: 0,
+      aegImoveis: 0, aegRecipientes: 0, albRecipientes: 0, sabRecipientes: 0
+    });
+    const totalImov = base.tb + base.outros;
     return {
       ...base,
-      iipGeral: base.imoveis > 0 ? (base.positivos * 100) / base.imoveis : 0
+      totalImoveis: totalImov,
+      iipAegypti: totalImov > 0 ? (base.aegImoveis * 100) / totalImov : 0
     };
   }, [dados]);
+
+  const rotuloEscopo = isGeralCuiaba ? 'Geral Cuiabá' : `Distrito ${regional}`;
 
   return (
     <div className="consultas-container">
@@ -344,7 +314,7 @@ export default function ExportacoesOficiais() {
             Exportações Oficiais (PNCD &amp; SESP)
           </h1>
           <p>
-            Consolidação e emissão dos relatórios rotineiros encaminhados pela CVSA aos órgãos externos de vigilância.
+            Emissão das planilhas oficiais nos moldes Regional e Geral Cuiabá (Município), cruzando produção de campo e laudos do laboratório.
           </p>
         </div>
       </header>
@@ -364,7 +334,7 @@ export default function ExportacoesOficiais() {
           </div>
           <h3 className="export-doc-titulo">Resumo Semanal — Rotina</h3>
           <p className="export-doc-desc">
-            Consolidação por distrito, semana epidemiológica, ciclo ou mês no layout oficial do PNCD.
+            Planilha Regional (semanas, ciclos, mensal e localidades) ou Consolidado Geral Cuiabá (5 abas).
           </p>
         </button>
 
@@ -382,7 +352,7 @@ export default function ExportacoesOficiais() {
           </div>
           <h3 className="export-doc-titulo">Pontos Estratégicos (P.E.)</h3>
           <p className="export-doc-desc">
-            Inspeções quinzenais em borracharias, cemitérios e ferros-velhos com saídas separadas para PNCD e SESP.
+            Inspeções quinzenais cruzadas com tubos laudados (A2+ a E+, IIP e IB) — Regional ou Geral Cuiabá.
           </p>
         </button>
 
@@ -399,7 +369,7 @@ export default function ExportacoesOficiais() {
           </div>
           <h3 className="export-doc-titulo">Levantamento LIRAa</h3>
           <p className="export-doc-desc">
-            Resultado amostral (IIP, estratos e tipos de depósitos) para encaminhamento estadual à SESP.
+            Campo (TB/Outros) + Laboratório (A. aegypti, A. albopictus e Sabethes) por Estrato — 3 ou 9 abas.
           </p>
         </button>
       </div>
@@ -408,18 +378,18 @@ export default function ExportacoesOficiais() {
       <div className="painel-filtros-card">
         <div className="painel-filtros-grid">
           <div className="filtro-grupo">
-            <label>Distrito / Regional</label>
+            <label>Escopo / Distrito</label>
             <select value={regional} onChange={(e) => setRegional(e.target.value)}>
-              {documentoAtivo !== 'PE' && <option value="TODAS">Todos os Distritos</option>}
-              <option value="Norte">Norte</option>
-              <option value="Sul">Sul</option>
-              <option value="Leste">Leste</option>
-              <option value="Oeste">Oeste</option>
+              <option value="TODAS">Geral Cuiabá (Município)</option>
+              <option value="Norte">Distrito Norte</option>
+              <option value="Sul">Distrito Sul</option>
+              <option value="Leste">Distrito Leste</option>
+              <option value="Oeste">Distrito Oeste</option>
             </select>
           </div>
 
-          {/* FILTROS ESPECÍFICOS: ROTINA PNCD */}
-          {documentoAtivo === 'ROTINA_PNCD' && (
+          {/* FILTROS: ROTINA PNCD E P.E. */}
+          {(documentoAtivo === 'ROTINA_PNCD' || documentoAtivo === 'PE') && (
             <>
               <div className="filtro-grupo">
                 <label>Recorte</label>
@@ -428,7 +398,7 @@ export default function ExportacoesOficiais() {
                   <option value="CICLO">Por Ciclo (1º–6º)</option>
                   <option value="MES">Por Mês</option>
                   <option value="ANUAL">Ano Completo</option>
-                  <option value="INTERVALO">Período Livre</option>
+                  {documentoAtivo === 'ROTINA_PNCD' && <option value="INTERVALO">Período Livre</option>}
                 </select>
               </div>
 
@@ -461,7 +431,7 @@ export default function ExportacoesOficiais() {
                 </div>
               )}
 
-              {modoPeriodo === 'INTERVALO' && (
+              {documentoAtivo === 'ROTINA_PNCD' && modoPeriodo === 'INTERVALO' && (
                 <>
                   <div className="filtro-grupo">
                     <label>Data Início</label>
@@ -481,23 +451,27 @@ export default function ExportacoesOficiais() {
                 </div>
               )}
 
-              <div className="filtro-grupo">
-                <label>Boletim</label>
-                <select value={tipoBoletim} onChange={(e) => setTipoBoletim(e.target.value)}>
-                  <option value="ROTINA">Rotina</option>
-                  <option value="BLOQUEIO">Bloqueio</option>
-                  <option value="TODOS">Todos</option>
-                </select>
-              </div>
+              {documentoAtivo === 'ROTINA_PNCD' && (
+                <>
+                  <div className="filtro-grupo">
+                    <label>Boletim</label>
+                    <select value={tipoBoletim} onChange={(e) => setTipoBoletim(e.target.value)}>
+                      <option value="ROTINA">Rotina</option>
+                      <option value="BLOQUEIO">Bloqueio</option>
+                      <option value="TODOS">Todos</option>
+                    </select>
+                  </div>
 
-              <div className="filtro-grupo">
-                <label>Agrupar por</label>
-                <select value={agrupamento} onChange={(e) => setAgrupamento(e.target.value)}>
-                  <option value="LOCALIDADE">Bairro / Desmembramento</option>
-                  <option value="SEMANA">Semana Epidemiológica</option>
-                  <option value="MES">Mês</option>
-                </select>
-              </div>
+                  <div className="filtro-grupo">
+                    <label>Agrupar por</label>
+                    <select value={agrupamento} onChange={(e) => setAgrupamento(e.target.value)}>
+                      <option value="LOCALIDADE">Bairro / Desmembramento</option>
+                      <option value="SEMANA">Semana Epidemiológica</option>
+                      <option value="MES">Mês</option>
+                    </select>
+                  </div>
+                </>
+              )}
 
               <div className="filtro-grupo">
                 <label>Filtrar Bairro</label>
@@ -512,31 +486,13 @@ export default function ExportacoesOficiais() {
             </>
           )}
 
-          {/* FILTROS ESPECÍFICOS: P.E. */}
-          {documentoAtivo === 'PE' && (
-            <>
-              <div className="filtro-grupo">
-                <label>Semana Epidemiológica</label>
-                <select value={semana} onChange={(e) => setSemana(e.target.value)}>
-                  {Array.from({ length: 52 }, (_, i) => String(i + 1).padStart(2, '0')).map((sem) => (
-                    <option key={sem} value={sem}>Semana {sem}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="filtro-grupo">
-                <label>Ano</label>
-                <input type="number" value={ano} onChange={(e) => setAno(Number(e.target.value))} />
-              </div>
-            </>
-          )}
-
-          {/* FILTROS ESPECÍFICOS: LIRAa */}
+          {/* FILTROS: LIRAa */}
           {documentoAtivo === 'LIRAA' && (
             <>
               <div className="filtro-grupo">
                 <label>Levantamento / Ciclo</label>
                 <select value={cicloLira} onChange={(e) => setCicloLira(e.target.value)}>
-                  <option value="">Todos os Ciclos</option>
+                  <option value="">Todos os Levantamentos</option>
                   <option value="1">1º LIRAa</option>
                   <option value="2">2º LIRAa</option>
                   <option value="3">3º LIRAa</option>
@@ -548,10 +504,10 @@ export default function ExportacoesOficiais() {
                 <input type="number" value={ano} onChange={(e) => setAno(Number(e.target.value))} />
               </div>
               <div className="filtro-grupo">
-                <label>Bairro</label>
+                <label>Filtrar Bairro</label>
                 <input
                   type="text"
-                  placeholder="Filtrar bairro..."
+                  placeholder="Ex: CPA 1..."
                   value={bairroBusca}
                   onChange={(e) => setBairroBusca(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && carregarDados()}
@@ -568,7 +524,7 @@ export default function ExportacoesOficiais() {
           </div>
         </div>
 
-        {/* RODAPÉ DO CARD DE FILTROS: OPÇÕES + BOTÕES DE EXPORTAÇÃO POR ÓRGÃO */}
+        {/* RODAPÉ DO CARD DE FILTROS */}
         <div className="painel-filtros-rodape">
           {documentoAtivo === 'ROTINA_PNCD' ? (
             <label className="checkbox-inline-gov">
@@ -578,14 +534,14 @@ export default function ExportacoesOficiais() {
                 disabled={modoPeriodo === 'INTERVALO' || (tipoBoletim !== 'ROTINA' && tipoBoletim !== 'TODOS')}
                 onChange={(e) => setIncluirHistoricoExcel(e.target.checked)}
               />
-              Somar histórico da planilha legada (use desmarcado para ver apenas dados dos tablets)
+              Somar histórico da planilha legada (desmarcado exibe apenas dados do SISAM)
             </label>
           ) : (
             <span style={{ fontSize: '12.5px', color: '#64748b' }}>
               <i className="fas fa-info-circle mr-1"></i>
               {documentoAtivo === 'PE'
-                ? 'Selecione abaixo o formato de saída conforme o órgão de destino (PNCD ou SESP).'
-                : 'Prévia consolidada dos boletins LIRAa enviados pelos agentes para remessa à SESP.'}
+                ? `Saída oficial em .xlsx (${isGeralCuiaba ? '5 abas municipais' : 'ciclos + mensal + semanas do distrito'}).`
+                : `Saída oficial em .xlsx (${isGeralCuiaba ? '9 abas: NSLO + 4 distritos + 4 estratos positivos' : '3 abas: distrito + NSLO + estratos positivos'}).`}
             </span>
           )}
 
@@ -603,19 +559,18 @@ export default function ExportacoesOficiais() {
               <button
                 type="button"
                 className="btn-export-primary"
-                disabled={baixando !== '' || regional === 'TODAS'}
-                title={regional === 'TODAS' ? 'Selecione um distrito específico para baixar a planilha oficial' : ''}
+                disabled={baixando !== ''}
                 onClick={() =>
                   baixarArquivoServidor(
                     'ROTINA_PNCD',
                     '/relatorios/resumo-semanal/exportar-excel',
                     { regional, ano, tipoBoletim },
-                    `Resumo_Semanal_${regional.toUpperCase()}_${ano}.xlsx`
+                    `Resumo_Semanal_${isGeralCuiaba ? 'CUIABA' : regional.toUpperCase()}_${ano}.xlsx`
                   )
                 }
               >
                 <i className={`fas ${baixando === 'ROTINA_PNCD' ? 'fa-spinner fa-spin' : 'fa-file-excel'}`}></i>
-                Exportar Oficial — PNCD
+                Exportar PNCD ({rotuloEscopo})
               </button>
             )}
 
@@ -630,12 +585,12 @@ export default function ExportacoesOficiais() {
                       'PE_PNCD',
                       '/relatorios/resumo-pe/exportar-excel',
                       { regional, ano },
-                      `Resumo_PE_PNCD_${regional.toUpperCase()}_${ano}.xls`
+                      `Resumo_PE_${isGeralCuiaba ? 'CUIABA' : regional.toUpperCase()}_${ano}.xlsx`
                     )
                   }
                 >
                   <i className={`fas ${baixando === 'PE_PNCD' ? 'fa-spinner fa-spin' : 'fa-file-excel'}`}></i>
-                  Exportar P.E. — PNCD
+                  Exportar P.E. ({rotuloEscopo})
                 </button>
 
                 <button
@@ -646,8 +601,8 @@ export default function ExportacoesOficiais() {
                     baixarArquivoServidor(
                       'PE_SESP',
                       '/relatorios/resumo-pe/exportar-sesp',
-                      { regional, ano, semana },
-                      `Resumo_PE_SESP_${regional.toUpperCase()}_${ano}.xlsx`
+                      { regional, ano },
+                      `Resumo_PE_SESP_${isGeralCuiaba ? 'CUIABA' : regional.toUpperCase()}_${ano}.xlsx`
                     )
                   }
                 >
@@ -667,12 +622,12 @@ export default function ExportacoesOficiais() {
                     'LIRAA_SESP',
                     '/relatorios/liraa/exportar-sesp',
                     { regional, ano, ciclo: cicloLira || undefined },
-                    `LIRAa_SESP_${regional.toUpperCase()}_${ano}.xlsx`
+                    `LIRAa_${isGeralCuiaba ? 'CUIABA_GERAL' : regional.toUpperCase()}_${ano}.xlsx`
                   )
                 }
               >
-                <i className={`fas ${baixando === 'LIRAA_SESP' ? 'fa-spinner fa-spin' : 'fa-file-download'}`}></i>
-                Exportar LIRAa — SESP
+                <i className={`fas ${baixando === 'LIRAA_SESP' ? 'fa-spinner fa-spin' : 'fa-file-excel'}`}></i>
+                Exportar LIRAa ({rotuloEscopo})
               </button>
             )}
           </div>
@@ -721,17 +676,17 @@ export default function ExportacoesOficiais() {
             <span>P.E. Inspecionados</span>
             <strong>{totaisPe.pe}</strong>
           </div>
-          <div className="kpi-card-consulta" style={{ borderLeftColor: '#dc2626' }}>
-            <span>Imóveis Positivos</span>
-            <strong>{totaisPe.positivos}</strong>
-          </div>
           <div className="kpi-card-consulta" style={{ borderLeftColor: '#2563eb' }}>
-            <span>Tubos / Amostras</span>
+            <span>Tubos Coletados</span>
             <strong>{totaisPe.tubos}</strong>
           </div>
-          <div className="kpi-card-consulta" style={{ borderLeftColor: '#d97706' }}>
-            <span>Depósitos Positivos</span>
-            <strong>{totaisPe.depPos}</strong>
+          <div className="kpi-card-consulta" style={{ borderLeftColor: '#dc2626' }}>
+            <span>Imóveis / Dep. Positivos</span>
+            <strong>{totaisPe.positivos} / {totaisPe.depPos}</strong>
+          </div>
+          <div className="kpi-card-consulta" style={{ borderLeftColor: '#b91c1c' }}>
+            <span>IIP (%) / IB</span>
+            <strong>{totaisPe.iipGeral.toFixed(2)}% / {totaisPe.ibGeral.toFixed(2)}</strong>
           </div>
           <div className="kpi-card-consulta" style={{ borderLeftColor: '#168821' }}>
             <span>Dep. Eliminados</span>
@@ -746,25 +701,29 @@ export default function ExportacoesOficiais() {
 
       {documentoAtivo === 'LIRAA' && (
         <div className="kpi-grid-consultas">
-          <div className="kpi-card-consulta" style={{ borderLeftColor: '#0d9488' }}>
-            <span>Imóveis Inspecionados</span>
-            <strong>{totaisLira.imoveis}</strong>
+          <div className="kpi-card-consulta" style={{ borderLeftColor: '#1351b4' }}>
+            <span>Imóveis (TB / Outros)</span>
+            <strong>{totaisLira.totalImoveis} ({totaisLira.tb} TB / {totaisLira.outros})</strong>
+          </div>
+          <div className="kpi-card-consulta" style={{ borderLeftColor: '#2563eb' }}>
+            <span>Tubitos (Campo / Lab +)</span>
+            <strong>{totaisLira.campoTubitos} / {totaisLira.labTubitos}</strong>
           </div>
           <div className="kpi-card-consulta" style={{ borderLeftColor: '#dc2626' }}>
-            <span>Imóveis Positivos</span>
-            <strong>{totaisLira.positivos}</strong>
+            <span>A. aegypti (Recip. +)</span>
+            <strong>{totaisLira.aegRecipientes}</strong>
+          </div>
+          <div className="kpi-card-consulta" style={{ borderLeftColor: '#168821' }}>
+            <span>A. albopictus (Recip. +)</span>
+            <strong>{totaisLira.albRecipientes}</strong>
+          </div>
+          <div className="kpi-card-consulta" style={{ borderLeftColor: '#0d9488' }}>
+            <span>Sabethes (Recip. +)</span>
+            <strong>{totaisLira.sabRecipientes}</strong>
           </div>
           <div className="kpi-card-consulta" style={{ borderLeftColor: '#b91c1c' }}>
-            <span>IIP Geral (%)</span>
-            <strong>{totaisLira.iipGeral.toFixed(2)}%</strong>
-          </div>
-          <div className="kpi-card-consulta" style={{ borderLeftColor: '#d97706' }}>
-            <span>Depósitos Inspecionados</span>
-            <strong>{totaisLira.depositos}</strong>
-          </div>
-          <div className="kpi-card-consulta" style={{ borderLeftColor: '#64748b' }}>
-            <span>Pendências (Fec + Rec)</span>
-            <strong>{totaisLira.pendencias}</strong>
+            <span>IIP Geral (A. aegypti)</span>
+            <strong>{totaisLira.iipAegypti.toFixed(2)}%</strong>
           </div>
         </div>
       )}
@@ -892,9 +851,10 @@ export default function ExportacoesOficiais() {
         )}
 
         {documentoAtivo === 'PE' && (
-          <table className="tabela-tecnica tabela-pncd" style={{ minWidth: '1150px' }}>
+          <table className="tabela-tecnica tabela-pncd" style={{ minWidth: '1220px' }}>
             <thead>
               <tr>
+                {isGeralCuiaba && <th>Regional</th>}
                 <th className="col-esq">Bairro</th>
                 <th>Quart.</th>
                 <th>PE Inspec.</th>
@@ -920,12 +880,13 @@ export default function ExportacoesOficiais() {
             </thead>
             <tbody>
               {carregando ? (
-                <tr><td colSpan={21} className="txt-center" style={{ padding: '28px' }}><i className="fas fa-spinner fa-spin mr-2"></i> Carregando...</td></tr>
+                <tr><td colSpan={isGeralCuiaba ? 22 : 21} className="txt-center" style={{ padding: '28px' }}><i className="fas fa-spinner fa-spin mr-2"></i> Carregando...</td></tr>
               ) : dados.length === 0 ? (
-                <tr><td colSpan={21} className="txt-center" style={{ padding: '28px', color: '#64748b' }}>Nenhum registro de Ponto Estratégico para {regional} na Semana {semana}.</td></tr>
+                <tr><td colSpan={isGeralCuiaba ? 22 : 21} className="txt-center" style={{ padding: '28px', color: '#64748b' }}>Nenhum registro de Ponto Estratégico encontrado para os filtros selecionados.</td></tr>
               ) : (
                 dados.map((l, idx) => (
                   <tr key={idx}>
+                    {isGeralCuiaba && <td>{l.regional || '-'}</td>}
                     <td className="col-esq" style={{ fontWeight: 700 }}>{l.bairro}</td>
                     <td>{l.quarteiroesTrabalhados}</td>
                     <td style={{ fontWeight: 700, color: '#0d9488' }}>{l.pontosEstrategicos}</td>
@@ -940,8 +901,8 @@ export default function ExportacoesOficiais() {
                     <td>{l.d2Positivos}</td>
                     <td>{l.ePositivos}</td>
                     <td style={{ fontWeight: 700, color: l.totalPositivos > 0 ? '#dc2626' : '#64748b' }}>{l.totalPositivos}</td>
-                    <td>{Number(l.indicePredial || 0).toFixed(1)}%</td>
-                    <td>{Number(l.indiceBreteau || 0).toFixed(1)}</td>
+                    <td>{Number(l.indicePredial || 0).toFixed(2)}%</td>
+                    <td>{Number(l.indiceBreteau || 0).toFixed(2)}</td>
                     <td>{l.depositosInspecionados}</td>
                     <td style={{ color: '#168821', fontWeight: 700 }}>{l.depositosEliminados}</td>
                     <td>{l.depositosTratados}</td>
@@ -955,51 +916,108 @@ export default function ExportacoesOficiais() {
         )}
 
         {documentoAtivo === 'LIRAA' && (
-          <table className="tabela-tecnica tabela-pncd" style={{ minWidth: '1000px' }}>
+          <table className="tabela-tecnica tabela-pncd" style={{ minWidth: '1750px' }}>
             <thead>
               <tr>
-                <th>Regional</th>
+                <th colSpan={2} style={{ background: '#e2e8f0' }}>IDENTIFICAÇÃO</th>
+                <th colSpan={9} style={{ background: '#dbeafe', color: '#1351b4' }}>PREENCHIMENTO DE CAMPO</th>
+                <th style={{ background: '#fef9c3', color: '#854d0e' }}>LAB</th>
+                <th colSpan={9} style={{ background: '#fee2e2', color: '#991b1b' }}>LABORATÓRIO — Aedes aegypti</th>
+                <th colSpan={9} style={{ background: '#dcfce7', color: '#166534' }}>LABORATÓRIO — Aedes albopictus</th>
+                <th colSpan={9} style={{ background: '#ccfbf1', color: '#115e59' }}>LABORATÓRIO — Sabethes</th>
+              </tr>
+              <tr>
+                <th>Estrato</th>
                 <th className="col-esq">Bairro</th>
-                <th>Quart.</th>
-                <th style={{ color: '#1351b4' }}>Inspecionados</th>
-                <th style={{ color: '#dc2626' }}>Positivos</th>
-                <th style={{ color: '#b91c1c' }}>IIP (%)</th>
-                <th style={{ color: '#dc2626' }}>Fec.</th>
-                <th style={{ color: '#dc2626' }}>Rec.</th>
+                <th>TB</th>
+                <th>Outros</th>
                 <th>A2</th>
                 <th>B</th>
                 <th>C</th>
                 <th>D1</th>
                 <th>D2</th>
                 <th>E</th>
-                <th>Tot. Dep.</th>
-                <th>Larvicida (g)</th>
+                <th>Tubitos</th>
+                <th>Tot. Tub.</th>
+                <th>TB</th>
+                <th>Out.</th>
+                <th>A2</th>
+                <th>B</th>
+                <th>C</th>
+                <th>D1</th>
+                <th>D2</th>
+                <th>E</th>
+                <th>Tot.</th>
+                <th>TB</th>
+                <th>Out.</th>
+                <th>A2</th>
+                <th>B</th>
+                <th>C</th>
+                <th>D1</th>
+                <th>D2</th>
+                <th>E</th>
+                <th>Tot.</th>
+                <th>TB</th>
+                <th>Out.</th>
+                <th>A2</th>
+                <th>B</th>
+                <th>C</th>
+                <th>D1</th>
+                <th>D2</th>
+                <th>E</th>
+                <th>Tot.</th>
               </tr>
             </thead>
             <tbody>
               {carregando ? (
-                <tr><td colSpan={16} className="txt-center" style={{ padding: '28px' }}><i className="fas fa-spinner fa-spin mr-2"></i> Carregando boletins LIRAa...</td></tr>
+                <tr><td colSpan={39} className="txt-center" style={{ padding: '28px' }}><i className="fas fa-spinner fa-spin mr-2"></i> Carregando apuração LIRAa...</td></tr>
               ) : dados.length === 0 ? (
-                <tr><td colSpan={16} className="txt-center" style={{ padding: '28px', color: '#64748b' }}>Nenhum boletim do tipo LIRAa encontrado para o recorte selecionado.</td></tr>
+                <tr><td colSpan={39} className="txt-center" style={{ padding: '28px', color: '#64748b' }}>Nenhum boletim LIRAa encontrado para o recorte selecionado.</td></tr>
               ) : (
                 dados.map((l, idx) => (
                   <tr key={idx}>
-                    <td>{l.regional}</td>
+                    <td style={{ fontWeight: 700 }}>{l.estrato}</td>
                     <td className="col-esq" style={{ fontWeight: 700 }}>{l.bairro}</td>
-                    <td>{l.quarteiroesTrabalhados}</td>
-                    <td style={{ fontWeight: 700, color: '#1351b4' }}>{l.imoveisInspecionados}</td>
-                    <td style={{ fontWeight: 700, color: l.imoveisPositivos > 0 ? '#dc2626' : '#64748b' }}>{l.imoveisPositivos}</td>
-                    <td style={{ fontWeight: 700 }}>{Number(l.indicePredial || 0).toFixed(2)}%</td>
-                    <td style={{ color: '#dc2626' }}>{l.fechados}</td>
-                    <td style={{ color: '#dc2626' }}>{l.recusados}</td>
-                    <td>{l.a2}</td>
-                    <td>{l.b}</td>
-                    <td>{l.c}</td>
-                    <td>{l.d1}</td>
-                    <td>{l.d2}</td>
-                    <td>{l.e}</td>
-                    <td style={{ fontWeight: 700 }}>{l.totalDepositos}</td>
-                    <td>{Number(l.larvicidaGramas || 0).toFixed(1)}</td>
+                    <td>{l.imoveisTb}</td>
+                    <td>{l.imoveisOutros}</td>
+                    <td>{l.campoA2}</td>
+                    <td>{l.campoB}</td>
+                    <td>{l.campoC}</td>
+                    <td>{l.campoD1}</td>
+                    <td>{l.campoD2}</td>
+                    <td>{l.campoE}</td>
+                    <td style={{ fontWeight: 700, color: '#1351b4' }}>{l.campoTubitos}</td>
+                    <td style={{ fontWeight: 700, background: '#fefce8' }}>{l.labTotalTubitos}</td>
+
+                    <td>{l.aegImoveisTb}</td>
+                    <td>{l.aegImoveisOutros}</td>
+                    <td>{l.aegA2}</td>
+                    <td>{l.aegB}</td>
+                    <td>{l.aegC}</td>
+                    <td>{l.aegD1}</td>
+                    <td>{l.aegD2}</td>
+                    <td>{l.aegE}</td>
+                    <td style={{ fontWeight: 700, color: l.aegTotal > 0 ? '#dc2626' : '#94a3b8' }}>{l.aegTotal}</td>
+
+                    <td>{l.albImoveisTb}</td>
+                    <td>{l.albImoveisOutros}</td>
+                    <td>{l.albA2}</td>
+                    <td>{l.albB}</td>
+                    <td>{l.albC}</td>
+                    <td>{l.albD1}</td>
+                    <td>{l.albD2}</td>
+                    <td>{l.albE}</td>
+                    <td style={{ fontWeight: 700, color: l.albTotal > 0 ? '#168821' : '#94a3b8' }}>{l.albTotal}</td>
+
+                    <td>{l.sabImoveisTb}</td>
+                    <td>{l.sabImoveisOutros}</td>
+                    <td>{l.sabA2}</td>
+                    <td>{l.sabB}</td>
+                    <td>{l.sabC}</td>
+                    <td>{l.sabD1}</td>
+                    <td>{l.sabD2}</td>
+                    <td>{l.sabE}</td>
+                    <td style={{ fontWeight: 700, color: l.sabTotal > 0 ? '#0d9488' : '#94a3b8' }}>{l.sabTotal}</td>
                   </tr>
                 ))
               )}
